@@ -1,0 +1,4 @@
+photos/*
+!photos/.gitkeep
+output/
+__pycache__/
