@@ -7,6 +7,7 @@ SPLAT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/photos/splat.pl
 N_POINTS = 2_000_000
 MIN_OPACITY = 0.05  # nearly invisible Gaussians give no points
 C0 = 0.28209479177387814  # zeroth spherical harmonic, turns f_dc into a colour
+HEADER = "ply\nformat binary_little_endian 1.0\nelement vertex {}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n"
 
 
 # reads a float-only binary splat .ply into named columns
@@ -57,11 +58,23 @@ def sample(means, scales, quats, opacities, colors, n_points, rng):
     return points, colors[idx]
 
 
+# writes points with colours as a binary .ply that Blender imports directly
+def write_ply(path, points, colors):
+    rows = np.zeros(len(points), dtype=[("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("red", "u1"), ("green", "u1"), ("blue", "u1")])
+    rows["x"], rows["y"], rows["z"] = points.T
+    rows["red"], rows["green"], rows["blue"] = (colors * 255).round().astype(np.uint8).T
+    with open(path, "wb") as f:
+        f.write(HEADER.format(len(rows)).encode())
+        f.write(rows.tobytes())
+
+
 def main():
     splat = load_splat(SPLAT)
     print(f"{len(splat[0])} Gaussians in {SPLAT}")
     points, colors = sample(*splat, N_POINTS, np.random.default_rng(0))
-    print(f"{len(points)} points sampled")
+    out = SPLAT.with_name("points.ply")
+    write_ply(out, points, colors)
+    print(f"Done, {len(points)} points saved to {out}")
 
 
 if __name__ == "__main__":
