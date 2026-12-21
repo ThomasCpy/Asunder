@@ -4,6 +4,8 @@ from pathlib import Path
 import numpy as np
 
 SPLAT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/photos/splat.ply")
+N_POINTS = 2_000_000
+MIN_OPACITY = 0.05  # nearly invisible Gaussians give no points
 C0 = 0.28209479177387814  # zeroth spherical harmonic, turns f_dc into a colour
 
 
@@ -32,9 +34,34 @@ def load_splat(path):
     return means, scales, quats, opacities, colors
 
 
+# rotation matrices from unit quaternions stored w first
+def rotations(q):
+    w, x, y, z = q.T
+    return np.stack([
+        1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+        2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+        2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
+    ], 1).reshape(-1, 3, 3)
+
+
+# draws points from each Gaussian, more of them for big opaque ones
+def sample(means, scales, quats, opacities, colors, n_points, rng):
+    keep = (opacities > MIN_OPACITY) & (scales.max(1) <= np.quantile(scales.max(1), 0.995))
+    means, scales, quats, opacities, colors = means[keep], scales[keep], quats[keep], opacities[keep], colors[keep]
+    weight = opacities * np.sort(scales, 1)[:, 1:].prod(1)  # opacity times the area of the two largest axes
+    idx = np.repeat(np.arange(len(means)), rng.poisson(n_points * weight / weight.sum()))
+    z = rng.standard_normal((len(idx), 3), dtype=np.float32)
+    while (far := np.abs(z) > 2).any():
+        z[far] = rng.standard_normal(far.sum(), dtype=np.float32)  # redraws anything past 2 sigma so no point strays
+    points = means[idx] + np.einsum("nij,nj->ni", rotations(quats[idx]), scales[idx] * z)
+    return points, colors[idx]
+
+
 def main():
     splat = load_splat(SPLAT)
     print(f"{len(splat[0])} Gaussians in {SPLAT}")
+    points, colors = sample(*splat, N_POINTS, np.random.default_rng(0))
+    print(f"{len(points)} points sampled")
 
 
 if __name__ == "__main__":
