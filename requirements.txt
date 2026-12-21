@@ -1,1 +1,5 @@
 pycolmap>=4.2
+numpy
+pillow
+torch
+gsplat>=1.5
