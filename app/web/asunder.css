@@ -60,3 +60,12 @@ input[type=range]:focus-visible { outline: 2px solid var(--sky-200); border-radi
   .stage-view { height: 70vh; flex: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.seg + .field-label { margin-top: 14px; }
+.colors { display: flex; align-items: center; gap: 8px; }
+.colors button, .colors input { width: 28px; height: 28px; padding: 0; border: 1px solid #C5D2DE; border-radius: 50%; cursor: pointer; }
+.colors input { width: 44px; border-radius: 9px; overflow: hidden; background: none; }
+.colors input::-webkit-color-swatch-wrapper { padding: 0; }
+.colors input::-webkit-color-swatch { border: 0; }
+.colors button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--sky); }
+.colors code { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }

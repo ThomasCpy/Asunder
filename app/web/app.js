@@ -8,7 +8,7 @@ const PRESETS = {
   floating: { EFFECT: 1, GLITCH: 0 },
   glitch: { EFFECT: 1, GLITCH: 1 },
 };
-const LOOK = { EFFECT: 1, GLITCH: 0, LOOSE: 0.02, DRIFT: 2.5, PARTICLE: 0.015, FSTOP: 0.4, BPM: 150, CUT: 4, SIZE: [1920, 1080] };
+const LOOK = { EFFECT: 1, GLITCH: 0, LOOSE: 0.02, DRIFT: 2.5, PARTICLE: 0.015, FSTOP: 0.4, BPM: 150, CUT: 4, SIZE: [1920, 1080], BACKGROUND: "#000000" };
 const SLIDERS = [
   ["EFFECT", "Effect", 0, 1, 0.05, (v) => `${Math.round(v * 100)} %`],
   ["LOOSE", "Floating particles", 0, 0.1, 0.002, (v) => `${(v * 100).toFixed(1)} %`],
@@ -104,6 +104,8 @@ function updateSliders() {
     input.value = look[key];
     input.parentNode.querySelector("output").textContent = format(look[key]);
   }
+  $("#background input").value = $("#background code").textContent = look.BACKGROUND;
+  $$("#background button").forEach((b) => { b.style.background = b.dataset.v; b.classList.toggle("on", b.dataset.v === look.BACKGROUND); });
   $$("#preset button").forEach((b) => b.classList.toggle("on", look.EFFECT === PRESETS[b.dataset.v].EFFECT && look.GLITCH === PRESETS[b.dataset.v].GLITCH));
 }
 
@@ -336,6 +338,8 @@ $("#crop").addEventListener("input", (e) => {
   viewer.draw();
   $("#main").textContent = cropped() ? "Continue" : "Crop and continue";
 });
+$("#background input").addEventListener("input", (e) => { look.BACKGROUND = e.target.value; lookChanged(); });
+$("#background").addEventListener("click", (e) => { if (e.target.dataset.v) { look.BACKGROUND = e.target.dataset.v; lookChanged(); } });
 $("#views").addEventListener("click", (e) => { if (e.target.dataset.v) { media = e.target.dataset.v; render(); } });
 $("#frame").addEventListener("input", () => { setPlaying(false); setFrame(+$("#frame").value); });
 $("#play").addEventListener("click", () => setPlaying(!playing));

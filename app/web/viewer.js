@@ -166,7 +166,8 @@ class Viewer {
     gl.enable(gl.SCISSOR_TEST);
     gl.viewport(left, bottom, w, h);
     gl.scissor(left, bottom, w, h);
-    gl.clearColor(0, 0, 0, 1);
+    const ground = video ? this.look.BACKGROUND : "#000000";
+    gl.clearColor(...[1, 3, 5].map((i) => parseInt(ground.slice(i, i + 2), 16) / 255), 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     const camera = video ? this.videoCamera() : this.orbitCamera();

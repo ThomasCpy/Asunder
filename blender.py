@@ -4,7 +4,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Color, Matrix, Vector
 
 # run with: blender -b -P blender.py -- output/photos
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -24,6 +24,7 @@ BPM = 150  # tempo of the track, glitches land on every second beat
 CUT = 4  # beats between two camera cuts
 GLOW = 1  # extra brightness of the particles that look like lamps
 FSTOP = 0.4  # lower means more blur
+BACKGROUND = "#000000"  # colour behind the particles
 if (FOLDER / "look.json").exists():
     globals().update(json.loads((FOLDER / "look.json").read_text()))  # values chosen in the app replace the ones above
 
@@ -245,7 +246,7 @@ def add_camera(level, positions, ups, forwards, fov):
     return camera
 
 
-# sets a black world, the video format, true colours, a soft halo and a colour split on glitches
+# sets the background, the video format, true colours, a soft halo and a colour split on glitches
 def setup_render(camera):
     scene = bpy.context.scene
     scene.camera = camera
@@ -263,7 +264,9 @@ def setup_render(camera):
         scene.render.ffmpeg.constant_rate_factor = "HIGH"
     scene.view_settings.view_transform = "Standard"
     scene.world = bpy.data.worlds.new("Black")
-    scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0
+    red, green, blue = [int(BACKGROUND[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (*Color((red, green, blue)).from_srgb_to_scene_linear(), 1)
+    scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1
     tree = bpy.data.node_groups.new("Glow", "CompositorNodeTree")
     tree.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
     glare = tree.nodes.new("CompositorNodeGlare")
