@@ -1,9 +1,11 @@
+import json
 import sys
 from pathlib import Path
 
 import numpy as np
 
 SPLAT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/photos/splat.ply")
+CROP = float(sys.argv[2]) if len(sys.argv) > 2 else 0  # radius kept around the subject, 1 reaches the cameras and 0 keeps everything
 N_POINTS = 2_000_000
 MIN_OPACITY = 0.05  # nearly invisible Gaussians give no points
 C0 = 0.28209479177387814  # zeroth spherical harmonic, turns f_dc into a colour
@@ -33,6 +35,19 @@ def load_splat(path):
     opacities = 1 / (1 + np.exp(-c["opacity"]))
     colors = np.clip(0.5 + C0 * np.stack([c[f"f_dc_{i}"] for i in range(3)], 1), 0, 1)
     return means, scales, quats, opacities, colors
+
+
+# keeps the Gaussians near the point that all cameras look at
+def crop(splat, radius):
+    cameras = json.loads(SPLAT.with_name("cameras.json").read_text())
+    positions, forwards = [np.array([c[key] for c in cameras]) for key in ("position", "forward")]
+    planes = np.eye(3) - forwards[:, :, None] * forwards[:, None, :]
+    center = np.linalg.lstsq(planes.sum(0), (planes @ positions[:, :, None]).sum(0)[:, 0], rcond=None)[0]
+    orbit = np.median(np.linalg.norm(positions - center, axis=1))
+    keep = np.linalg.norm(splat[0] - center, axis=1) < radius * orbit
+    if not keep.any():
+        sys.exit("No Gaussians inside the crop, use a larger radius")
+    return [column[keep] for column in splat]
 
 
 # rotation matrices from unit quaternions stored w first
@@ -71,6 +86,9 @@ def write_ply(path, points, colors):
 def main():
     splat = load_splat(SPLAT)
     print(f"{len(splat[0])} Gaussians in {SPLAT}")
+    if CROP:
+        splat = crop(splat, CROP)
+        print(f"{len(splat[0])} Gaussians inside the crop")
     points, colors = sample(*splat, N_POINTS, np.random.default_rng(0))
     out = SPLAT.with_name("points.ply")
     write_ply(out, points, colors)

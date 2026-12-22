@@ -7,6 +7,7 @@ const POINTS_VERTEX = `#version 300 es
 precision highp float;
 in vec3 position;
 in vec3 color;
+uniform float crop;
 uniform mat4 view, projection;
 uniform vec3 right;
 uniform vec2 range;
@@ -27,6 +28,7 @@ void main() {
   vec4 seen = view * vec4(position + direction * away * away * drift + right * tear, 1.0);
   gl_Position = projection * seen;
   gl_PointSize = clamp(size * (1.0 + 6.0 * away * pow(hash(4.0), 40.0)) * projection[1][1] * height * 0.5 / max(-seen.z, 0.01), 1.0, 256.0);
+  if (crop > 0.0 && length(position) > crop) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // outside the crop, moved off screen
   tint = color;
 }`;
 const LINES_VERTEX = `#version 300 es
@@ -175,7 +177,7 @@ class Viewer {
     const values = {
       effect: look.EFFECT || 0, drift: look.DRIFT || 0, loose: look.LOOSE || 0, size: (look.PARTICLE || this.size) * (this.thin || 1),
       glitch: video ? glitchAt(this.frame, look) : 0, dissolve: video ? 0.8 * fade * fade * (3 - 2 * fade) : 0,
-      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height: h,
+      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height: h, crop: this.crop || 0,
     };
     gl.useProgram(this.points);
     this.matrices(this.points, view, projection);

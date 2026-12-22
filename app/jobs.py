@@ -59,7 +59,10 @@ class Job:
             clear(self.out, "splat.ply", "points.ply", "still.png", "clip.mp4")
             script = "train.py" if engine == "gpu" else "train_cpu.py"
             amount = (QUICK if quality == "quick" else FULL)[engine]
-            return [("Building the splat", [*python, script, str(self.out / "dataset"), amount]), ("Sampling particles", [*python, "sample.py", str(self.out / "splat.ply")])]
+            return [("Building the splat", [*python, script, str(self.out / "dataset"), amount]), self.sampling()]
+        if self.step == "particles":
+            clear(self.out, "still.png", "clip.mp4")
+            return [self.sampling()]
         blender = find_blender()
         still = self.step == "still"
         look = {**self.options["look"], "FRAMES": FRAMES, "VIDEO": not still, "SCALE": 50 if still else 100}
@@ -70,6 +73,10 @@ class Job:
         if still:
             return [build, ("Rendering one frame", [blender, "-b", scene, "-o", str(self.out / "still_####"), "-f", str(self.options["frame"])])]
         return [build, ("Rendering the video", [blender, "-b", scene, "-a"])]
+
+    # samples the particles inside the crop chosen in the app
+    def sampling(self):
+        return ("Sampling particles", [sys.executable, "-u", "sample.py", str(self.out / "splat.ply"), str(self.options.get("crop", 0))])
 
     def run(self):
         try:
@@ -124,8 +131,12 @@ class Job:
         if self.cancelled:
             return
         if self.step == "splat":
-            info = {"engine": self.options["engine"], "quality": self.options["quality"], "seconds": time.time() - self.started}
+            info = {"engine": self.options["engine"], "quality": self.options["quality"], "seconds": time.time() - self.started, "crop": self.options.get("crop", 0)}
             (self.out / "splat.json").write_text(json.dumps(info))
+        if self.step == "particles":
+            saved = self.out / "splat.json"
+            info = json.loads(saved.read_text()) if saved.exists() else {}
+            saved.write_text(json.dumps({**info, "crop": self.options.get("crop", 0)}))
         if self.step == "still":
             newest = max(self.out.glob("still_*.png"), key=lambda p: p.stat().st_mtime)
             newest.replace(self.out / "still.png")

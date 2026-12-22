@@ -19,7 +19,7 @@ const SLIDERS = [
   ["FSTOP", "Blur, in the render only", 0.1, 4, 0.1, (v) => `f/${v.toFixed(1)}`],
 ];
 
-let state = {}, step = "photos", look = { ...LOOK }, quality = "quick", engine = "cpu", viewer = null, loaded = "", playing = false, media = "still";
+let state = {}, step = "photos", look = { ...LOOK }, quality = "quick", engine = "cpu", viewer = null, loaded = "", playing = false, media = "still", crop = 0;
 
 // calls the local server
 async function api(path, body) {
@@ -43,6 +43,8 @@ function toast(message, error = false) {
   toast.timer = setTimeout(() => $("#toast").classList.remove("show"), error ? 8000 : 3500);
 }
 
+const savedCrop = () => (state.done.splat && state.done.splat.crop) || 0;
+const cropped = () => crop === savedCrop();
 const format = () => look.SIZE[0] > look.SIZE[1] ? "landscape" : "vertical";
 
 // sets the video size from the short side and the orientation
@@ -80,6 +82,9 @@ function renderSidebar() {
   $$("#engine button").forEach((b) => { b.classList.toggle("on", b.dataset.v === engine); b.disabled = b.dataset.v === "gpu" && !state.gpu; });
   $("#qualityHint").textContent = quality === "quick" ? "Rough and fast. Shows the framing, the holes and the floaters before the full run." : "Final quality for the render.";
   $("#engineHint").textContent = engine === "gpu" ? "Trains a real Gaussian splat with train.py." : `Computes depth from the photos with train_cpu.py. More holes, no reflections.${state.gpu ? "" : " No NVIDIA GPU with gsplat found."}`;
+  $("#cropBox").hidden = $("#cropHint").hidden = !done.splat;
+  $("#crop").value = crop || 2.05;
+  $("#cropBox output").textContent = crop ? `${Math.round(crop * 100)} %` : "Off";
   $("#renderHint").textContent = state.blender ? `Blender adds the blur and the glow. 10 s, ${look.SIZE.join(" × ")}, 30 images per second.` : "Blender not found. Blender 5 is needed for this step.";
   $$("#format button").forEach((b) => b.classList.toggle("on", b.dataset.v === format()));
   $$("#resolution button").forEach((b) => b.classList.toggle("on", +b.dataset.v === Math.min(...look.SIZE)));
@@ -135,6 +140,7 @@ async function renderCloud(name) {
     viewer.setCameras(cameras);
     viewer.setPoints(points);
   }
+  viewer.crop = name === "splat" ? crop * 5 : 0;  // the cameras are 5 m away in the 3D view
   viewer.thin = name === "look" ? Math.min(1.6, Math.sqrt(state.done.particles / viewer.count)) : 1;  // fewer points than the render, so slightly bigger
   viewer.draw();
 }
@@ -204,7 +210,7 @@ function renderMain() {
       detail = splat.quality === "quick" ? `Quick preview, ${duration(splat.seconds)}` : splat.seconds ? `Full quality, ${duration(splat.seconds)}` : "Full quality";
       const wait = splat.full_seconds && splat.engine === engine ? `, about ${duration(splat.full_seconds)}` : "";
       second = quality === "full" ? `Build in full${wait}` : "Build the preview again";
-      action = "Continue";
+      action = cropped() ? "Continue" : "Crop and continue";
     } else { showEmpty("No splat yet", "A quick preview shows if the photos are good enough for the full run."); action = quality === "quick" ? "Build a quick preview" : "Build in full"; info = `${done.cameras} cameras`; detail = engine === "gpu" ? "NVIDIA GPU" : "CPU only"; }
   }
   if (step === "look") {
@@ -285,6 +291,7 @@ async function poll() {
   if (!job) return;
   if (job.error) toast(job.error, true);
   else if (!job.cancelled) {
+    if (job.step === "particles") return go("look");
     if (job.step === "cameras" || job.step === "splat") step = job.step;
     else { media = job.step === "video" ? "clip" : "still"; step = "render"; }
     if (job.step === "splat" && quality === "quick") quality = "full";
@@ -298,17 +305,18 @@ async function pick() {
   state = await api("/api/open", { path });
   loaded = "";
   quality = state.done.splat ? "full" : "quick";
+  crop = savedCrop();
   go("photos");
 }
 
-const splatOptions = () => ({ engine, quality });
+const splatOptions = () => ({ engine, quality, crop });
 const renderOptions = () => ({ look, frame: +$("#frame").value });
 const attempt = (action) => async () => { try { await action(); } catch (e) { toast(e.message, true); } };
 
 $("#main").addEventListener("click", attempt(async () => {
   if (step === "photos") return state.photos.length ? (state.done.cameras ? go("cameras") : run("cameras")) : pick();
   if (step === "cameras") return state.done.cameras ? go("splat") : run("cameras");
-  if (step === "splat") return state.done.splat ? go("look") : run("splat", splatOptions());
+  if (step === "splat") return state.done.splat ? (cropped() ? go("look") : run("particles", { crop })) : run("splat", splatOptions());
   if (step === "look") return go("render");
   return run(state.done.still ? "video" : "still", renderOptions());
 }));
@@ -321,6 +329,13 @@ $("#engine").addEventListener("click", (e) => { if (e.target.dataset.v) { engine
 $("#preset").addEventListener("click", (e) => { if (e.target.dataset.v) { Object.assign(look, PRESETS[e.target.dataset.v]); lookChanged(); } });
 $("#format").addEventListener("click", (e) => { if (e.target.dataset.v) setSize(Math.min(...look.SIZE), e.target.dataset.v); });
 $("#resolution").addEventListener("click", (e) => { if (e.target.dataset.v) setSize(+e.target.dataset.v, format()); });
+$("#crop").addEventListener("input", (e) => {
+  crop = +e.target.value > 2 ? 0 : +e.target.value;
+  renderSidebar();
+  viewer.crop = crop * 5;
+  viewer.draw();
+  $("#main").textContent = cropped() ? "Continue" : "Crop and continue";
+});
 $("#views").addEventListener("click", (e) => { if (e.target.dataset.v) { media = e.target.dataset.v; render(); } });
 $("#frame").addEventListener("input", () => { setPlaying(false); setFrame(+$("#frame").value); });
 $("#play").addEventListener("click", () => setPlaying(!playing));
@@ -333,6 +348,7 @@ attempt(async () => {
   Object.assign(look, state.look || {});
   engine = state.gpu ? "gpu" : "cpu";
   if (state.done.splat) quality = "full";
+  crop = savedCrop();
   renderSliders();
   setPlaying(false);
   go(state.done.particles ? "look" : state.done.cameras ? "cameras" : "photos");
