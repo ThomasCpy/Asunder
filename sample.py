@@ -3,10 +3,11 @@ from pathlib import Path
 
 import numpy as np
 
-from scene import Scene
+from scene import Scene, find_plain
 
 SPLAT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/photos/splat.ply")
 CROP = float(sys.argv[2]) if len(sys.argv) > 2 else 0  # radius kept around the middle, 1 is the distance of the subject and 0 keeps everything
+PLAIN = float(sys.argv[3]) if len(sys.argv) > 3 else 1  # share of the plain surfaces that is kept, 0 leaves only the details
 N_POINTS = 2_000_000
 MIN_OPACITY = 0.05  # nearly invisible Gaussians give no points
 C0 = 0.28209479177387814  # zeroth spherical harmonic, turns f_dc into a colour
@@ -27,8 +28,7 @@ def read_ply(path):
 
 
 # turns the stored columns into positions, scales, rotations, opacities and colours
-def load_splat(path):
-    c = read_ply(path)
+def load_splat(c):
     means = np.stack([c["x"], c["y"], c["z"]], 1)
     scales = np.exp(np.stack([c[f"scale_{i}"] for i in range(3)], 1))
     quats = np.stack([c[f"rot_{i}"] for i in range(4)], 1)
@@ -49,12 +49,12 @@ def rotations(q):
 
 
 # draws points from each Gaussian, more of them for big opaque ones
-def sample(means, scales, quats, opacities, colors, n_points, rng, distance=1):
+def sample(means, scales, quats, opacities, colors, n_points, rng, distance, share):
     apparent = scales.max(1) / distance
     keep = (opacities > MIN_OPACITY) & (apparent <= np.quantile(apparent, 0.995))
-    distance = np.broadcast_to(distance, len(keep))[keep]
+    distance, share = distance[keep], share[keep]
     means, scales, quats, opacities, colors = means[keep], scales[keep], quats[keep], opacities[keep], colors[keep]
-    weight = opacities * np.sort(scales, 1)[:, 1:].prod(1) / distance**2  # opacity times the area of the two largest axes, as seen from the camera
+    weight = opacities * np.sort(scales, 1)[:, 1:].prod(1) / distance**2 * share  # opacity times the area of the two largest axes, as seen from the camera
     idx = np.repeat(np.arange(len(means)), rng.poisson(n_points * weight / weight.sum()))
     z = rng.standard_normal((len(idx), 3), dtype=np.float32)
     while (far := np.abs(z) > 2).any():
@@ -74,16 +74,18 @@ def write_ply(path, points, colors):
 
 
 def main():
-    splat = load_splat(SPLAT)
+    columns = read_ply(SPLAT)
+    splat = load_splat(columns)
     print(f"{len(splat[0])} Gaussians in {SPLAT}")
     scene = Scene(SPLAT.parent)
     kept = scene.keep(splat[0], CROP)
     if not kept.any():
         sys.exit("No Gaussians inside the crop, use a larger radius")
-    splat = [column[kept] for column in splat]
-    distance = np.maximum(np.linalg.norm(splat[0] - scene.center, axis=1), 1 / scene.scale) if scene.inside else 1
+    distance = scene.distance(splat[0])
+    share = np.where(find_plain(columns, splat[1], distance), PLAIN, 1)
+    splat, distance, share = [column[kept] for column in splat], distance[kept], share[kept]
     print(f"{len(splat[0])} Gaussians kept, {'scene' if scene.inside else 'object'} mode")
-    points, colors = sample(*splat, N_POINTS, np.random.default_rng(0), distance)
+    points, colors = sample(*splat, N_POINTS, np.random.default_rng(0), distance, share)
     out = SPLAT.with_name("points.ply")
     write_ply(out, scene.pull(points), colors)
     print(f"Done, {len(points)} points saved to {out}")

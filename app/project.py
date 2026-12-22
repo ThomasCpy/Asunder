@@ -3,7 +3,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from scene import Scene
+from scene import Scene, find_plain
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
@@ -74,5 +74,11 @@ def cloud(out, step):
             rgb = np.clip(0.5 + C0 * data_rgb, 0, 1) * 255
         else:
             rgb = np.stack([data["red"], data["green"], data["blue"]], 1)
-    xyz = Scene(out).place(xyz)
-    return xyz.astype("<f4").tobytes() + np.ascontiguousarray(rgb.astype("u1")).tobytes()
+    rgba = np.zeros((len(xyz), 4), "u1")
+    rgba[:, :3] = rgb
+    scene = Scene(out)
+    if step == "splat":  # the last value is the slider position from which a plain point shows, 0 for a detail
+        scales = np.exp(np.stack([data[f"scale_{i}"] for i in range(3)], 1))
+        plain = find_plain({name: data[name] for name in data.dtype.names}, scales, scene.distance(xyz))
+        rgba[plain, 3] = np.random.default_rng(1).integers(1, 256, plain.sum())
+    return scene.place(xyz).astype("<f4").tobytes() + rgba.tobytes()

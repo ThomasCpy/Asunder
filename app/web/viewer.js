@@ -9,8 +9,8 @@ const frameCount = (look) => look && look.CAMERA_MODE === "views" && look.VIEWS.
 const POINTS_VERTEX = `#version 300 es
 precision highp float;
 in vec3 position;
-in vec3 color;
-uniform float crop, inside;
+in vec4 color;
+uniform float crop, inside, plain;
 uniform mat4 view, projection;
 uniform vec3 right;
 uniform vec2 range;
@@ -34,8 +34,8 @@ void main() {
   vec4 seen = view * vec4(position + (direction * away * away * drift + right * tear) * reach, 1.0);
   gl_Position = projection * seen;
   gl_PointSize = clamp(size * reach * (1.0 + 6.0 * away * pow(hash(4.0), 40.0)) * projection[1][1] * height * 0.5 / max(-seen.z, 0.01), 1.0, 256.0);
-  if (crop > 0.0 && length(position) > crop) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // outside the crop, moved off screen
-  tint = color;
+  if ((crop > 0.0 && length(position) > crop) || color.a > plain) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // outside the crop or plain, moved off screen
+  tint = color.rgb;
 }`;
 const LINES_VERTEX = `#version 300 es
 in vec3 position;
@@ -103,21 +103,21 @@ class Viewer {
 
   // loads packed positions and colours sent by the server
   setPoints(data) {
-    const gl = this.gl, n = data.byteLength / 15, xyz = new Float32Array(data, 0, n * 3);
+    const gl = this.gl, n = data.byteLength / 16, xyz = new Float32Array(data, 0, n * 3);
     this.count = n;
     gl.bindVertexArray(this.pointArray);
     this.attribute(this.points, "position", 0, xyz, gl.FLOAT, false);
-    this.attribute(this.points, "color", 1, new Uint8Array(data, n * 12), gl.UNSIGNED_BYTE, true);
+    this.attribute(this.points, "color", 1, new Uint8Array(data, n * 12), gl.UNSIGNED_BYTE, true, 4);
     const x = Float32Array.from({ length: n }, (_, i) => this.inside ? Math.log(Math.hypot(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]) + 1e-6) : xyz[i * 3]).sort();
     this.range = [x[Math.floor(n * 0.02)], x[Math.floor(n * 0.98)]];
   }
 
-  attribute(program, name, buffer, data, type, normalized) {
+  attribute(program, name, buffer, data, type, normalized, size = 3) {
     const gl = this.gl, place = gl.getAttribLocation(program, name);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers[buffer]);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(place);
-    gl.vertexAttribPointer(place, 3, type, normalized, 0, 0);
+    gl.vertexAttribPointer(place, size, type, normalized, 0, 0);
   }
 
   // draws one small pyramid per camera and the path between them
@@ -187,7 +187,7 @@ class Viewer {
     const values = {
       effect: look.EFFECT || 0, drift: look.DRIFT || 0, loose: look.LOOSE || 0, size: (look.PARTICLE || this.size) * (this.thin || 1),
       glitch: video ? glitchAt(this.frame, look) : 0, dissolve: video ? 0.8 * fade * fade * (3 - 2 * fade) : 0,
-      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height: h, crop: this.crop || 0, inside: video && this.inside ? 1 : 0,
+      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height: h, crop: this.crop || 0, plain: this.plain ?? 1, inside: video && this.inside ? 1 : 0,
     };
     gl.useProgram(this.points);
     this.matrices(this.points, view, projection);

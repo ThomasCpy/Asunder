@@ -79,7 +79,7 @@ class Job:
     def sampling(self):
         if self.options.get("inside") is not None:
             (self.out / "scene.json").write_text(json.dumps({"inside": self.options["inside"]}))
-        return ("Sampling particles", [sys.executable, "-u", "sample.py", str(self.out / "splat.ply"), str(self.options.get("crop", 0))])
+        return ("Sampling particles", [sys.executable, "-u", "sample.py", str(self.out / "splat.ply"), str(self.options.get("crop", 0)), str(self.options.get("plain", 1))])
 
     def run(self):
         try:
@@ -134,12 +134,12 @@ class Job:
         if self.cancelled:
             return
         if self.step == "splat":
-            info = {"engine": self.options["engine"], "quality": self.options["quality"], "seconds": time.time() - self.started, "crop": self.options.get("crop", 0)}
+            info = {"engine": self.options["engine"], "quality": self.options["quality"], "seconds": time.time() - self.started, "crop": self.options.get("crop", 0), "plain": self.options.get("plain", 1)}
             (self.out / "splat.json").write_text(json.dumps(info))
         if self.step == "particles":
             saved = self.out / "splat.json"
             info = json.loads(saved.read_text()) if saved.exists() else {}
-            saved.write_text(json.dumps({**info, "crop": self.options.get("crop", 0)}))
+            saved.write_text(json.dumps({**info, "crop": self.options.get("crop", 0), "plain": self.options.get("plain", 1)}))
         if self.step == "still":
             newest = max(self.out.glob("still_*.png"), key=lambda p: p.stat().st_mtime)
             newest.replace(self.out / "still.png")

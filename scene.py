@@ -29,6 +29,14 @@ def upright(up):
     return np.eye(3) + cross + cross @ cross / (1 + z)
 
 
+# tells plain surfaces from details, either marked by train_cpu.py or made of Gaussians that look large
+def find_plain(columns, scales, distance):
+    if "plain" in columns:
+        return np.asarray(columns["plain"]) > 0.5
+    apparent = np.sort(scales, 1)[:, 1:].prod(1) / distance**2
+    return apparent > 10 * np.median(apparent)
+
+
 class Scene:
     # reads cameras.json and works out how to centre, level and scale the scene
     def __init__(self, folder):
@@ -50,6 +58,12 @@ class Scene:
     # moves COLMAP points into the levelled scene
     def place(self, points):
         return (points - self.center) @ self.rotation.T * self.scale
+
+    # how far points are from the viewer of a scene, or 1 for an object
+    def distance(self, points):
+        if not self.inside:
+            return np.ones(len(points))
+        return np.maximum(np.linalg.norm(points - self.center, axis=1), 1 / self.scale)
 
     # keeps what is inside the crop, and in a scene also clears the way of the camera
     def keep(self, points, crop):

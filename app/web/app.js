@@ -19,7 +19,7 @@ const SLIDERS = [
   ["FSTOP", "Blur, in the render only", 0.1, 4, 0.1, (v) => `f/${v.toFixed(1)}`],
 ];
 
-let state = {}, step = "photos", look = { ...LOOK }, quality = "quick", engine = "cpu", viewer = null, loaded = "", playing = false, media = "still", crop = 0, stay = false, selected = null, frame = 1;
+let state = {}, step = "photos", look = { ...LOOK }, quality = "quick", engine = "cpu", viewer = null, loaded = "", playing = false, media = "still", crop = 0, plain = 0.25, stay = false, selected = null, frame = 1;
 
 // calls the local server
 async function api(path, body) {
@@ -45,7 +45,8 @@ function toast(message, error = false) {
 
 const savedCrop = () => (state.done.splat && state.done.splat.crop) || 0;
 const cropRange = () => state.done.inside ? 10 : 1;  // a scene goes much further than an object
-const cropped = () => crop === savedCrop();
+const savedPlain = () => state.done.splat ? state.done.splat.plain ?? 1 : 0.25;
+const cropped = () => crop === savedCrop() && plain === savedPlain();
 const format = () => look.SIZE[0] > look.SIZE[1] ? "landscape" : "vertical";
 
 // sets the video size from the short side and the orientation
@@ -86,7 +87,9 @@ function renderSidebar() {
   $$("#engine button").forEach((b) => { b.classList.toggle("on", b.dataset.v === engine); b.disabled = b.dataset.v === "gpu" && !state.gpu; });
   $("#qualityHint").textContent = quality === "quick" ? "Rough and fast. Shows the framing, the holes and the floaters before the full run." : "Final quality for the render.";
   $("#engineHint").textContent = engine === "gpu" ? "Trains a real Gaussian splat with train.py." : `Computes depth from the photos with train_cpu.py. More holes, no reflections.${state.gpu ? "" : " No NVIDIA GPU with gsplat found."}`;
-  $("#cropBox").hidden = $("#cropHint").hidden = $("#filmed").hidden = !done.splat;
+  $("#cropBox").hidden = $("#cropHint").hidden = $("#filmed").hidden = $("#plainBox").hidden = $("#plainHint").hidden = !done.splat;
+  $("#plain").value = plain;
+  $("#plainBox output").textContent = `${Math.round(plain * 100)} %`;
   $$("#inside button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "scene") === !!done.inside));
   $("#crop").value = crop ? crop / cropRange() : 2.05;
   $("#cropBox output").textContent = !crop ? "Off" : done.inside ? `${crop.toFixed(1)} ×` : `${Math.round(crop * 100)} %`;
@@ -158,6 +161,7 @@ async function renderCloud(name) {
     viewer.setPoints(points);
   }
   viewer.crop = name === "splat" ? crop * 5 : 0;  // the cameras are 5 m away in the 3D view
+  viewer.plain = name === "splat" ? plain : 1;
   viewer.thin = name === "look" ? Math.min(1.6, Math.sqrt(state.done.particles / viewer.count)) : 1;  // fewer points than the render, so slightly bigger
   viewer.draw();
 }
@@ -228,7 +232,7 @@ function renderMain() {
       detail = splat.quality === "quick" ? `Quick preview, ${duration(splat.seconds)}` : splat.seconds ? `Full quality, ${duration(splat.seconds)}` : "Full quality";
       const wait = splat.full_seconds && splat.engine === engine ? `, about ${duration(splat.full_seconds)}` : "";
       second = quality === "full" ? `Build in full${wait}` : "Build the preview again";
-      action = cropped() ? "Continue" : "Crop and continue";
+      action = cropped() ? "Continue" : "Apply and continue";
     } else { showEmpty("No splat yet", "A quick preview shows if the photos are good enough for the full run."); action = quality === "quick" ? "Build a quick preview" : "Build in full"; info = `${done.cameras} cameras`; detail = engine === "gpu" ? "NVIDIA GPU" : "CPU only"; }
   }
   if (step === "look") {
@@ -323,13 +327,14 @@ async function pick() {
   loaded = "";
   quality = state.done.splat ? "full" : "quick";
   crop = savedCrop();
+  plain = savedPlain();
   look.VIEWS = [];
   look.CAMERA_MODE = "photos";
   renderTimeline();
   go("photos");
 }
 
-const splatOptions = () => ({ engine, quality, crop });
+const splatOptions = () => ({ engine, quality, crop, plain });
 // sends Blender the camera of every frame, so both follow exactly the same path
 function renderOptions() {
   const FRAMES = frameCount(look), path = look.CAMERA_MODE === "views" && look.VIEWS.length ? new Path(look.VIEWS) : null;
@@ -341,7 +346,7 @@ const attempt = (action) => async (event) => { try { await action(event); } catc
 $("#main").addEventListener("click", attempt(async () => {
   if (step === "photos") return state.photos.length ? (state.done.cameras ? go("cameras") : run("cameras")) : pick();
   if (step === "cameras") return state.done.cameras ? go("splat") : run("cameras");
-  if (step === "splat") return state.done.splat ? (cropped() ? go("look") : run("particles", { crop })) : run("splat", splatOptions());
+  if (step === "splat") return state.done.splat ? (cropped() ? go("look") : run("particles", { crop, plain })) : run("splat", splatOptions());
   if (step === "look") return go("render");
   return run(state.done.still ? "video" : "still", renderOptions());
 }));
@@ -358,7 +363,7 @@ $("#inside").addEventListener("click", attempt(async (e) => {
   const inside = e.target.dataset.v === "scene";
   if (!e.target.dataset.v || inside === state.done.inside) return;
   [crop, stay, look.VIEWS, look.CAMERA_MODE] = [0, true, [], "photos"];  // the keyframes belong to the other scale
-  await run("particles", { crop, inside });
+  await run("particles", { crop, plain, inside });
   stay = false;
   lookChanged();
 }));
@@ -367,7 +372,13 @@ $("#crop").addEventListener("input", (e) => {
   renderSidebar();
   viewer.crop = crop * 5;
   viewer.draw();
-  $("#main").textContent = cropped() ? "Continue" : "Crop and continue";
+  $("#main").textContent = cropped() ? "Continue" : "Apply and continue";
+});
+$("#plain").addEventListener("input", (e) => {
+  plain = viewer.plain = +e.target.value;
+  renderSidebar();
+  viewer.draw();
+  $("#main").textContent = cropped() ? "Continue" : "Apply and continue";
 });
 $("#background input").addEventListener("input", (e) => { look.BACKGROUND = e.target.value; lookChanged(); });
 $("#background").addEventListener("click", (e) => { if (e.target.dataset.v) { look.BACKGROUND = e.target.dataset.v; lookChanged(); } });
@@ -383,6 +394,7 @@ attempt(async () => {
   engine = state.gpu ? "gpu" : "cpu";
   if (state.done.splat) quality = "full";
   crop = savedCrop();
+  plain = savedPlain();
   renderSliders();
   bindTimeline();
   renderTimeline();
