@@ -11,7 +11,6 @@ import time
 
 from . import project
 
-FRAMES = 300
 QUICK = {"gpu": "3000", "cpu": "320"}  # steps or image size of a quick splat
 FULL = {"gpu": "30000", "cpu": "640"}
 SLOWER = {"gpu": 10, "cpu": 4}  # how much longer a full splat takes
@@ -65,7 +64,7 @@ class Job:
             return [self.sampling()]
         blender = find_blender()
         still = self.step == "still"
-        look = {**self.options["look"], "FRAMES": FRAMES, "VIDEO": not still, "SCALE": 50 if still else 100}
+        look = {**self.options["look"], "VIDEO": not still, "SCALE": 50 if still else 100}
         (self.out / "look.json").write_text(json.dumps(look))
         scene = str(self.out / "scene.blend")
         clear(self.out, "still.png" if still else "clip.mp4")
@@ -105,7 +104,7 @@ class Job:
         elif match := re.match(r"step (\d+)", line):
             self.progress = int(match[1]) / int(self.commands_amount())
         elif match := re.search(r"(?:append frame |^Fra:)(\d+)", line):
-            self.progress = int(match[1]) / FRAMES if self.step == "video" else None
+            self.progress = int(match[1]) / self.options["look"]["FRAMES"] if self.step == "video" else None
 
     # COLMAP restarts its counter in each phase, so each phase gets a share of the bar
     def read_cameras(self, line):

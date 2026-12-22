@@ -25,6 +25,7 @@ CUT = 4  # beats between two camera cuts
 GLOW = 1  # extra brightness of the particles that look like lamps
 FSTOP = 0.4  # lower means more blur
 BACKGROUND = "#000000"  # colour behind the particles
+CAMERA = []  # one camera per frame from the app, empty follows the shooting path
 if (FOLDER / "look.json").exists():
     globals().update(json.loads((FOLDER / "look.json").read_text()))  # values chosen in the app replace the ones above
 
@@ -223,6 +224,17 @@ def add_camera(level, positions, ups, forwards, fov):
     camera.data.dof.focus_object = focus
     camera.data.dof.aperture_fstop = FSTOP
     camera.rotation_mode = "QUATERNION"
+    if CAMERA:
+        previous = None
+        for frame, c in enumerate(CAMERA, 1):
+            rotation = Vector(c["forward"]).to_track_quat("-Z", "Y")
+            if previous:
+                rotation.make_compatible(previous)
+            previous = rotation
+            camera.location, camera.rotation_quaternion = c["position"], rotation
+            camera.keyframe_insert("location", frame=frame)
+            camera.keyframe_insert("rotation_quaternion", frame=frame)
+        return camera
     path = [smooth(values) for values in (positions, ups, forwards)]
     turn, previous = level.to_3x3().normalized(), None
     keys = [(frame, (frame - 1) / (FRAMES - 1) * (len(positions) - 1), 1) for frame in range(1, FRAMES + 1, 5)]

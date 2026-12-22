@@ -82,14 +82,31 @@
       <div class="photos" id="photos" hidden></div>
       <div class="viewer" id="viewer" hidden>
         <canvas id="canvas"></canvas>
-        <div class="viewer-bar" id="timeline" hidden>
-          <button class="icon-btn" id="play" aria-label="Play or pause"></button>
-          <input type="range" id="frame" min="1" max="300" value="1" aria-label="Frame">
-          <code id="time"></code>
-        </div>
+        <span class="far" id="far" hidden>Far from your photos</span>
       </div>
       <div class="viewer media" id="media" hidden></div>
       <div class="empty" id="empty" hidden><img class="empty-mark" src="/static/mark.svg" alt=""><h2 id="emptyTitle"></h2><p id="emptyText"></p></div>
+    </div>
+
+    <div class="camera" id="camera" hidden>
+      <div class="camera-head">
+        <div class="seg" id="cameraMode"><button data-v="photos">Shooting path</button><button data-v="views">Keyframes</button></div>
+        <div class="camera-tools" id="cameraTools">
+          <button class="link" data-move="orbit">Orbit</button><button class="link" data-move="push">Push in</button>
+          <button class="btn secondary sm" id="addView">Add view</button>
+        </div>
+      </div>
+      <div class="tracks" id="tracks">
+        <div class="names"><button class="play" id="play" aria-label="Play or pause"></button><span data-t="camera">Camera</span><span data-t="speed">Speed</span><span data-t="glitch">Glitch</span></div>
+        <div class="lanes" id="lanes">
+          <div class="ruler" id="ruler"></div>
+          <div class="lane" id="laneCamera"></div>
+          <svg class="lane" id="laneSpeed" viewBox="0 0 1000 30" preserveAspectRatio="none"></svg>
+          <div class="lane" id="laneGlitch"></div>
+          <div class="playhead" id="playhead"><code id="time"></code></div>
+        </div>
+      </div>
+      <div class="edit" id="edit"></div>
     </div>
 
     <div class="actionbar" id="actionbar">
@@ -108,7 +125,9 @@
 </div>
 
 <div class="toast" id="toast" role="status"></div>
+<script src="/static/path.js"></script>
 <script src="/static/viewer.js"></script>
+<script src="/static/timeline.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

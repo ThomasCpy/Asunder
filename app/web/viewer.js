@@ -1,6 +1,9 @@
 "use strict";
 
-const FRAMES = 300, FPS = 30;
+const FPS = 30;
+
+// number of frames of the video, 10 s along the shooting path or the length of the keyframes
+const frameCount = (look) => look && look.CAMERA_MODE === "views" && look.VIEWS.length > 1 ? Math.max(2, Math.round(new Path(look.VIEWS).duration * FPS)) : 300;
 
 // moves the points like the Dissolve nodes of blender.py
 const POINTS_VERTEX = `#version 300 es
@@ -53,7 +56,8 @@ const beatFrame = (beat, look) => 1 + Math.round(beat * 60 / look.BPM * FPS);
 // strength of the glitch at a frame, as in blender.py
 function glitchAt(frame, look) {
   let value = 0;
-  for (let beat = 2; beatFrame(beat, look) < FRAMES; beat += 2) {
+  const last = frameCount(look);
+  for (let beat = 2; beatFrame(beat, look) < last; beat += 2) {
     const after = frame - beatFrame(beat, look), hit = beat % look.CUT === 0 ? 1 : 0.5;
     if (after > -1 && after < 8) value = after < 0 ? hit * (1 + after) : after < 4 ? hit * (1 - after / 8) : hit * (0.5 - (after - 4) / 8);
   }
@@ -70,7 +74,8 @@ class Viewer {
     this.pointArray = gl.createVertexArray();
     this.lineArray = gl.createVertexArray();
     this.buffers = [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
-    this.angle = { turn: -1.2, tilt: 0.35, distance: 11 };
+    this.angle = { x: 0, y: 0, z: 0, turn: -1.2, tilt: 0.35, zoom: Math.log(11) };  // free view of the 3D steps
+    this.shot = null;  // view being framed for a keyframe
     this.look = null;
     this.path = null;
     this.frame = 1;
@@ -135,22 +140,23 @@ class Viewer {
 
   // camera of the video at a frame, with the same cuts as blender.py
   videoCamera() {
-    const last = this.cameras.length - 1, look = this.look;
-    let at = (this.frame - 1) / (FRAMES - 1) * last, near = 1;
+    const last = this.cameras.length - 1, look = this.look, fov = this.cameras[0].fov;
+    if (this.shot) return { ...viewCamera(this.shot), fov };
+    if (look.CAMERA_MODE === "views" && look.VIEWS.length) return { ...viewCamera(new Path(look.VIEWS).at((this.frame - 1) / FPS)), fov };
+    let at = (this.frame - 1) / 299 * last, near = 1;
     if (look.GLITCH) {
       let shot = 0;
       while (beatFrame((shot + 1) * look.CUT, look) <= this.frame) shot++;
-      const start = beatFrame(shot * look.CUT, look), end = Math.min(beatFrame((shot + 1) * look.CUT, look), FRAMES + 1), t = (this.frame - start) / Math.max(1, end - 1 - start);
+      const start = beatFrame(shot * look.CUT, look), end = Math.min(beatFrame((shot + 1) * look.CUT, look), 301), t = (this.frame - start) / Math.max(1, end - 1 - start);
       at = shot * 0.382 % 1 * (last - 2) + 2 * t;
       near = 1 - 0.15 * t;
     }
     const i = Math.min(Math.floor(at), last - 1), t = at - i, get = (key) => mix(this.path[key][i], this.path[key][i + 1], t);
-    return { position: get("position").map((v) => v * near), up: get("up"), forward: get("forward"), fov: this.cameras[0].fov };
+    return { position: get("position").map((v) => v * near), up: get("up"), forward: get("forward"), fov };
   }
 
   orbitCamera() {
-    const { turn, tilt, distance } = this.angle, position = [Math.cos(turn) * Math.cos(tilt), Math.sin(turn) * Math.cos(tilt), Math.sin(tilt)].map((v) => v * distance);
-    return { position, up: [0, 0, 1], forward: position.map((v) => -v), fov: 0.8 };
+    return { ...viewCamera(this.angle), fov: 0.8 };
   }
 
   draw() {
@@ -174,7 +180,7 @@ class Viewer {
     const back = unit(camera.forward).map((v) => -v), right = unit(cross(camera.up, back)), up = cross(back, right), p = camera.position;
     const view = [right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0, -dot(right, p), -dot(up, p), -dot(back, p), 1];
     const f = 1 / Math.tan(camera.fov / 2), projection = [f * h / w, 0, 0, 0, 0, f, 0, 0, 0, 0, -1.0005, -1, 0, 0, -0.1, 0];
-    const look = this.look || {}, fade = Math.min(1, Math.max(0, (this.frame - FRAMES * 0.85) / (FRAMES * 0.15)));
+    const look = this.look || {}, frames = frameCount(look), fade = Math.min(1, Math.max(0, (this.frame - frames * 0.85) / (frames * 0.15)));
     const values = {
       effect: look.EFFECT || 0, drift: look.DRIFT || 0, loose: look.LOOSE || 0, size: (look.PARTICLE || this.size) * (this.thin || 1),
       glitch: video ? glitchAt(this.frame, look) : 0, dissolve: video ? 0.8 * fade * fade * (3 - 2 * fade) : 0,
@@ -200,20 +206,45 @@ class Viewer {
     this.gl.uniformMatrix4fv(this.gl.getUniformLocation(program, "projection"), false, projection);
   }
 
-  // drag turns the scene, wheel zooms
+  // turns the current video camera into a view that can be moved around
+  frameShot() {
+    const c = this.videoCamera(), f = unit(c.forward), distance = Math.max(0.5, -dot(c.position, f)), target = add(c.position, f, distance);
+    return { x: target[0], y: target[1], z: target[2], turn: Math.atan2(-f[1], -f[0]), tilt: Math.asin(-f[2]), zoom: Math.log(distance) };
+  }
+
+  // distance from the video camera to the closest photo
+  photoGap() {
+    const p = this.videoCamera().position;
+    return Math.min(...this.cameras.map((c) => Math.hypot(...c.position.map((v, i) => v - p[i]))));
+  }
+
+  // drag turns, right or shift drag slides, wheel zooms
   bindMouse() {
+    const change = (edit) => {
+      if (this.mode === "video" && !(this.look && this.look.CAMERA_MODE === "views")) return;
+      if (this.mode === "video" && !this.shot) this.shot = this.frameShot();
+      const view = this.mode === "video" ? this.shot : this.angle;
+      edit(view);
+      this.draw();
+      if (this.mode === "video" && this.onShot) this.onShot(view);
+    };
+    this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     this.canvas.addEventListener("pointerdown", (e) => this.canvas.setPointerCapture(e.pointerId));
     this.canvas.addEventListener("pointermove", (e) => {
-      if (!e.buttons || this.mode === "video") return;
-      this.angle.turn -= e.movementX * 0.006;
-      this.angle.tilt = Math.min(1.5, Math.max(-1.5, this.angle.tilt + e.movementY * 0.006));
-      this.draw();
+      if (!e.buttons) return;
+      change((v) => {
+        if (e.buttons === 2 || e.shiftKey) {
+          const back = viewCamera(v).forward.map((c) => -c), right = unit(cross([0, 0, 1], back)), up = cross(back, right), scale = Math.exp(v.zoom) / this.canvas.clientHeight;
+          [v.x, v.y, v.z] = add(add([v.x, v.y, v.z], right, -e.movementX * scale), up, e.movementY * scale);
+        } else {
+          v.turn -= e.movementX * 0.006;
+          v.tilt = Math.min(1.5, Math.max(-1.5, v.tilt + e.movementY * 0.006));
+        }
+      });
     });
     this.canvas.addEventListener("wheel", (e) => {
-      if (this.mode === "video") return;
       e.preventDefault();
-      this.angle.distance = Math.min(60, Math.max(0.5, this.angle.distance * Math.exp(e.deltaY * 0.001)));
-      this.draw();
+      change((v) => { v.zoom = Math.min(4, Math.max(-0.7, v.zoom + e.deltaY * 0.001)); });
     }, { passive: false });
   }
 }

@@ -8,7 +8,7 @@ const PRESETS = {
   floating: { EFFECT: 1, GLITCH: 0 },
   glitch: { EFFECT: 1, GLITCH: 1 },
 };
-const LOOK = { EFFECT: 1, GLITCH: 0, LOOSE: 0.02, DRIFT: 2.5, PARTICLE: 0.015, FSTOP: 0.4, BPM: 150, CUT: 4, SIZE: [1920, 1080], BACKGROUND: "#000000" };
+const LOOK = { EFFECT: 1, GLITCH: 0, LOOSE: 0.02, DRIFT: 2.5, PARTICLE: 0.015, FSTOP: 0.4, BPM: 150, CUT: 4, SIZE: [1920, 1080], BACKGROUND: "#000000", CAMERA_MODE: "photos", VIEWS: [] };
 const SLIDERS = [
   ["EFFECT", "Effect", 0, 1, 0.05, (v) => `${Math.round(v * 100)} %`],
   ["LOOSE", "Floating particles", 0, 0.1, 0.002, (v) => `${(v * 100).toFixed(1)} %`],
@@ -19,7 +19,7 @@ const SLIDERS = [
   ["FSTOP", "Blur, in the render only", 0.1, 4, 0.1, (v) => `f/${v.toFixed(1)}`],
 ];
 
-let state = {}, step = "photos", look = { ...LOOK }, quality = "quick", engine = "cpu", viewer = null, loaded = "", playing = false, media = "still", crop = 0;
+let state = {}, step = "photos", look = { ...LOOK }, quality = "quick", engine = "cpu", viewer = null, loaded = "", playing = false, media = "still", crop = 0, selected = null, frame = 1;
 
 // calls the local server
 async function api(path, body) {
@@ -55,6 +55,9 @@ function setSize(short, orientation) {
   render();
 }
 
+// warns when the splat was never photographed from here
+function showFar() { $("#far").hidden = !(step === "look" && look.CAMERA_MODE === "views" && viewer.cameras && viewer.photoGap() > 2); }
+
 // a step opens once the one before is done
 function open(name) {
   const done = state.done;
@@ -85,7 +88,7 @@ function renderSidebar() {
   $("#cropBox").hidden = $("#cropHint").hidden = !done.splat;
   $("#crop").value = crop || 2.05;
   $("#cropBox output").textContent = crop ? `${Math.round(crop * 100)} %` : "Off";
-  $("#renderHint").textContent = state.blender ? `Blender adds the blur and the glow. 10 s, ${look.SIZE.join(" × ")}, 30 images per second.` : "Blender not found. Blender 5 is needed for this step.";
+  $("#renderHint").textContent = state.blender ? `Blender adds the blur and the glow. ${(frameCount(look) / 30).toFixed(1)} s, ${look.SIZE.join(" × ")}, 30 images per second.` : "Blender not found. Blender 5 is needed for this step.";
   $$("#format button").forEach((b) => b.classList.toggle("on", b.dataset.v === format()));
   $$("#resolution button").forEach((b) => b.classList.toggle("on", +b.dataset.v === Math.min(...look.SIZE)));
   $("#status").className = `status${busy() ? " on" : ""}`;
@@ -111,6 +114,7 @@ function updateSliders() {
 
 function lookChanged() {
   updateSliders();
+  renderTimeline();
   if (viewer) { viewer.look = look; viewer.draw(); }
   clearTimeout(lookChanged.timer);
   lookChanged.timer = setTimeout(() => api("/api/look", look).catch((e) => toast(e.message, true)), 400);
@@ -130,7 +134,14 @@ async function renderPhotos() {
 
 // loads the points of a step in the 3D view
 async function renderCloud(name) {
-  viewer = viewer || new Viewer($("#canvas"));
+  if (!viewer) {
+    viewer = new Viewer($("#canvas"));
+    viewer.onShot = (shot) => {
+      if (playing) setPlaying(false);
+      if (selected && selected.view !== undefined) { Object.assign(look.VIEWS[selected.view], shot); lookChanged(); }
+      showFar();
+    };
+  }
   viewer.mode = name === "cameras" ? "cameras" : name === "look" ? "video" : "free";
   viewer.look = name === "look" ? look : null;
   viewer.size = name === "cameras" ? 0.035 : 0.02;
@@ -147,20 +158,21 @@ async function renderCloud(name) {
   viewer.draw();
 }
 
-function setFrame(frame) {
-  $("#frame").value = frame;
-  $("#time").textContent = `${(frame / 30).toFixed(1).padStart(4)} s`;
-  if (viewer) { viewer.frame = frame; viewer.draw(); }
+function setFrame(value) {
+  frame = Math.min(frameCount(look), Math.max(1, Math.round(value)));
+  movePlayhead();
+  if (viewer) { viewer.frame = frame; viewer.shot = null; viewer.draw(); showFar(); }
 }
 
 function setPlaying(value) {
   playing = value;
   $("#play").innerHTML = playing ? '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="#fff"/></svg>';
   if (!playing) return;
-  let start = performance.now() - (+$("#frame").value - 1) / 30 * 1000;
+  select(null);
+  let start = performance.now() - (frame - 1) / 30 * 1000;
   const tick = (now) => {
     if (!playing) return;
-    setFrame(1 + Math.max(0, Math.floor((now - start) / 1000 * 30)) % 300);
+    setFrame(1 + Math.max(0, Math.floor((now - start) / 1000 * 30)) % frameCount(look));
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -179,7 +191,7 @@ function showEmpty(title, text) {
 function renderMain() {
   const done = state.done, count = state.photos.length;
   let title = "", text = "", action = "", second = "", info = "", detail = "";
-  $("#timeline").hidden = step !== "look";
+  $("#camera").hidden = step !== "look";
   $("#views").hidden = true;
   if (step !== "look") setPlaying(false);
 
@@ -217,8 +229,8 @@ function renderMain() {
   }
   if (step === "look") {
     title = "Look";
-    text = "Live preview along the real camera path. Blender adds blur and glow.";
-    show("viewer"); renderCloud("look").then(() => setFrame(+$("#frame").value)).catch((e) => toast(e.message, true));
+    text = "Live preview. Blender adds blur and glow.";
+    show("viewer"); renderCloud("look").then(() => setFrame(frame)).catch((e) => toast(e.message, true));
     info = `${number(done.particles)} particles`;
     detail = done.splat && done.splat.quality === "quick" ? "From the quick preview" : "Full quality";
     action = "Continue";
@@ -239,7 +251,6 @@ function renderMain() {
         $("#views").innerHTML = ["still", "clip"].map((v) => `<button data-v="${v}" class="${v === media ? "on" : ""}">${v === "still" ? "Test frame" : "Video"}</button>`).join("");
       }
     } else showEmpty("Nothing rendered yet", "One test frame shows the final look before the full video starts.");
-    const frame = $("#frame").value;
     info = done.clip ? "Video ready" : done.still ? "Test frame ready" : "Not rendered";
     detail = done.splat && done.splat.quality === "quick" ? "This is still the quick splat" : `Test frame at ${(frame / 30).toFixed(1)} s`;
     if (done.still) { action = "Render the video"; second = "Test frame"; } else action = "Render a test frame";
@@ -308,11 +319,19 @@ async function pick() {
   loaded = "";
   quality = state.done.splat ? "full" : "quick";
   crop = savedCrop();
+  look.VIEWS = [];
+  look.CAMERA_MODE = "photos";
+  renderTimeline();
   go("photos");
 }
 
 const splatOptions = () => ({ engine, quality, crop });
-const renderOptions = () => ({ look, frame: +$("#frame").value });
+// sends Blender the camera of every frame, so both follow exactly the same path
+function renderOptions() {
+  const FRAMES = frameCount(look), path = look.CAMERA_MODE === "views" && look.VIEWS.length ? new Path(look.VIEWS) : null;
+  const CAMERA = path ? Array.from({ length: FRAMES }, (_, i) => viewCamera(path.at(i / 30))) : [];
+  return { look: { ...look, FRAMES, CAMERA }, frame: Math.min(FRAMES, frame) };
+}
 const attempt = (action) => async () => { try { await action(); } catch (e) { toast(e.message, true); } };
 
 $("#main").addEventListener("click", attempt(async () => {
@@ -341,7 +360,6 @@ $("#crop").addEventListener("input", (e) => {
 $("#background input").addEventListener("input", (e) => { look.BACKGROUND = e.target.value; lookChanged(); });
 $("#background").addEventListener("click", (e) => { if (e.target.dataset.v) { look.BACKGROUND = e.target.dataset.v; lookChanged(); } });
 $("#views").addEventListener("click", (e) => { if (e.target.dataset.v) { media = e.target.dataset.v; render(); } });
-$("#frame").addEventListener("input", () => { setPlaying(false); setFrame(+$("#frame").value); });
 $("#play").addEventListener("click", () => setPlaying(!playing));
 $$(".stage-head").forEach((b) => b.addEventListener("click", () => go(b.parentNode.dataset.step)));
 setInterval(() => { if (!busy()) api("/api/state").catch(() => {}); }, 20000);
@@ -354,6 +372,8 @@ attempt(async () => {
   if (state.done.splat) quality = "full";
   crop = savedCrop();
   renderSliders();
+  bindTimeline();
+  renderTimeline();
   setPlaying(false);
   go(state.done.particles ? "look" : state.done.cameras ? "cameras" : "photos");
   if (busy()) poll();
