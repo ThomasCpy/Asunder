@@ -3,3 +3,4 @@ numpy
 pillow
 torch
 gsplat>=1.5
+opencv-python
