@@ -30,6 +30,8 @@ function renderTimeline() {
   $$("#cameraMode button").forEach((b) => b.classList.toggle("on", b.dataset.v === look.CAMERA_MODE));
   $("#cameraTools").style.visibility = on ? "visible" : "hidden";
 
+  $$("#cameraTools [data-move]").forEach((b) => { b.hidden = ["look", "walk"].includes(b.dataset.move) !== !!state.done.inside; });
+
   const step = [0.1, 0.5, 1, 5, 10, 30].find((s) => total / s <= 14) || 60;
   $("#ruler").innerHTML = Array.from({ length: Math.floor(total / step * 5 + 1e-6) + 1 }, (_, i) => `<i class="${i % 5 ? "" : "big"}" data-s="${+(i * step / 5).toFixed(1)}" style="left:${left(i * step / 5)}"></i>`).join("");
 
@@ -182,7 +184,7 @@ function bindTimeline() {
   });
   $("#cameraTools").addEventListener("click", (e) => {
     if (!e.target.dataset.move) return;
-    look.VIEWS = MOVES[e.target.dataset.move](viewer.shot || viewer.frameShot());
+    look.VIEWS = MOVES[e.target.dataset.move](viewer.shot || viewer.frameShot(), viewer.cameras);
     frame = 1;
     select(null);
     cameraChanged();

@@ -35,10 +35,11 @@ def load_dataset(folder):
     return views, points, colors
 
 
-# measures the size of the camera orbit, which scales the learning rate of the positions and the densification
-def scene_scale(views):
+# measures the size of the scene, which scales the learning rate of the positions and the densification
+def scene_scale(views, points):
     centers = torch.stack([torch.linalg.inv(viewmat)[:3, 3] for _, _, viewmat in views])
-    return (centers - centers.mean(0)).norm(dim=1).max().item() * 1.1
+    orbit = (centers - centers.mean(0)).norm(dim=1).max().item() * 1.1
+    return max(orbit, (points - centers.mean(0)).norm(dim=1).median().item())
 
 
 # starts one Gaussian per sparse point, sized by the distance to its 3 nearest neighbours
@@ -94,7 +95,7 @@ def render(params, K, viewmat, width, height, sh_degree):
 
 def main():
     views, points, colors = load_dataset(DATASET)
-    scale = scene_scale(views)
+    scale = scene_scale(views, points)
     params, optimizers = init_splats(points, colors, scale)
     strategy = DefaultStrategy()  # splits, clones and prunes Gaussians as training goes
     strategy.check_sanity(params, optimizers)

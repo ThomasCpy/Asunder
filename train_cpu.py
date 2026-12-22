@@ -37,6 +37,8 @@ def load_views(folder):
 # picks close cameras, skipping every other one so they are not too close
 def neighbours(views, i, count):
     distance = [np.linalg.norm(v["center"] - views[i]["center"]) for v in views]
+    apart = np.array([v["R"][2] @ views[i]["R"][2] < 0.7 for v in views])  # cameras looking elsewhere come last
+    distance = np.array(distance) + apart * 1e6
     return [views[j] for j in np.argsort(distance)[2:2 * count + 2:2]]
 
 

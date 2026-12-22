@@ -19,7 +19,7 @@ const SLIDERS = [
   ["FSTOP", "Blur, in the render only", 0.1, 4, 0.1, (v) => `f/${v.toFixed(1)}`],
 ];
 
-let state = {}, step = "photos", look = { ...LOOK }, quality = "quick", engine = "cpu", viewer = null, loaded = "", playing = false, media = "still", crop = 0, selected = null, frame = 1;
+let state = {}, step = "photos", look = { ...LOOK }, quality = "quick", engine = "cpu", viewer = null, loaded = "", playing = false, media = "still", crop = 0, stay = false, selected = null, frame = 1;
 
 // calls the local server
 async function api(path, body) {
@@ -44,6 +44,7 @@ function toast(message, error = false) {
 }
 
 const savedCrop = () => (state.done.splat && state.done.splat.crop) || 0;
+const cropRange = () => state.done.inside ? 10 : 1;  // a scene goes much further than an object
 const cropped = () => crop === savedCrop();
 const format = () => look.SIZE[0] > look.SIZE[1] ? "landscape" : "vertical";
 
@@ -85,9 +86,11 @@ function renderSidebar() {
   $$("#engine button").forEach((b) => { b.classList.toggle("on", b.dataset.v === engine); b.disabled = b.dataset.v === "gpu" && !state.gpu; });
   $("#qualityHint").textContent = quality === "quick" ? "Rough and fast. Shows the framing, the holes and the floaters before the full run." : "Final quality for the render.";
   $("#engineHint").textContent = engine === "gpu" ? "Trains a real Gaussian splat with train.py." : `Computes depth from the photos with train_cpu.py. More holes, no reflections.${state.gpu ? "" : " No NVIDIA GPU with gsplat found."}`;
-  $("#cropBox").hidden = $("#cropHint").hidden = !done.splat;
-  $("#crop").value = crop || 2.05;
-  $("#cropBox output").textContent = crop ? `${Math.round(crop * 100)} %` : "Off";
+  $("#cropBox").hidden = $("#cropHint").hidden = $("#filmed").hidden = !done.splat;
+  $$("#inside button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "scene") === !!done.inside));
+  $("#crop").value = crop ? crop / cropRange() : 2.05;
+  $("#cropBox output").textContent = !crop ? "Off" : done.inside ? `${crop.toFixed(1)} ×` : `${Math.round(crop * 100)} %`;
+  $("#cropHint").textContent = done.inside ? "Drops what is further than this many times the usual distance." : "Keeps only what is near the subject. 100 % reaches the cameras.";
   $("#renderHint").textContent = state.blender ? `Blender adds the blur and the glow. ${(frameCount(look) / 30).toFixed(1)} s, ${look.SIZE.join(" × ")}, 30 images per second.` : "Blender not found. Blender 5 is needed for this step.";
   $$("#format button").forEach((b) => b.classList.toggle("on", b.dataset.v === format()));
   $$("#resolution button").forEach((b) => b.classList.toggle("on", +b.dataset.v === Math.min(...look.SIZE)));
@@ -145,11 +148,12 @@ async function renderCloud(name) {
   viewer.mode = name === "cameras" ? "cameras" : name === "look" ? "video" : "free";
   viewer.look = name === "look" ? look : null;
   viewer.size = name === "cameras" ? 0.035 : 0.02;
-  const key = `${state.folder} ${name} ${JSON.stringify(state.done.splat || "")} ${state.done.cameras}`;
+  const key = `${state.folder} ${name} ${JSON.stringify(state.done.splat || "")} ${state.done.cameras} ${state.done.inside}`;
   if (loaded !== key) {
     loaded = key;
     const [cameras, points] = await Promise.all([api("/api/cameras"), api(`/api/cloud?step=${name === "look" ? "particles" : name}`)]);
     if (loaded !== key) return;
+    viewer.inside = !!state.done.inside;
     viewer.setCameras(cameras);
     viewer.setPoints(points);
   }
@@ -289,7 +293,7 @@ function go(name) {
 async function run(name, options) {
   state = await api("/api/run", { step: name, options });
   render();
-  poll();
+  await poll();
 }
 
 // follows the running step and opens its result
@@ -304,7 +308,7 @@ async function poll() {
   if (!job) return;
   if (job.error) toast(job.error, true);
   else if (!job.cancelled) {
-    if (job.step === "particles") return go("look");
+    if (job.step === "particles") return go(stay ? "splat" : "look");
     if (job.step === "cameras" || job.step === "splat") step = job.step;
     else { media = job.step === "video" ? "clip" : "still"; step = "render"; }
     if (job.step === "splat" && quality === "quick") quality = "full";
@@ -332,7 +336,7 @@ function renderOptions() {
   const CAMERA = path ? Array.from({ length: FRAMES }, (_, i) => viewCamera(path.at(i / 30))) : [];
   return { look: { ...look, FRAMES, CAMERA }, frame: Math.min(FRAMES, frame) };
 }
-const attempt = (action) => async () => { try { await action(); } catch (e) { toast(e.message, true); } };
+const attempt = (action) => async (event) => { try { await action(event); } catch (e) { toast(e.message, true); } };
 
 $("#main").addEventListener("click", attempt(async () => {
   if (step === "photos") return state.photos.length ? (state.done.cameras ? go("cameras") : run("cameras")) : pick();
@@ -350,8 +354,16 @@ $("#engine").addEventListener("click", (e) => { if (e.target.dataset.v) { engine
 $("#preset").addEventListener("click", (e) => { if (e.target.dataset.v) { Object.assign(look, PRESETS[e.target.dataset.v]); lookChanged(); } });
 $("#format").addEventListener("click", (e) => { if (e.target.dataset.v) setSize(Math.min(...look.SIZE), e.target.dataset.v); });
 $("#resolution").addEventListener("click", (e) => { if (e.target.dataset.v) setSize(+e.target.dataset.v, format()); });
+$("#inside").addEventListener("click", attempt(async (e) => {
+  const inside = e.target.dataset.v === "scene";
+  if (!e.target.dataset.v || inside === state.done.inside) return;
+  [crop, stay, look.VIEWS, look.CAMERA_MODE] = [0, true, [], "photos"];  // the keyframes belong to the other scale
+  await run("particles", { crop, inside });
+  stay = false;
+  lookChanged();
+}));
 $("#crop").addEventListener("input", (e) => {
-  crop = +e.target.value > 2 ? 0 : +e.target.value;
+  crop = +e.target.value > 2 ? 0 : +(+e.target.value * cropRange()).toFixed(2);
   renderSidebar();
   viewer.crop = crop * 5;
   viewer.draw();

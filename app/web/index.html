@@ -43,6 +43,10 @@
         <span class="field-label">Computer</span>
         <div class="seg" id="engine"><button data-v="gpu">NVIDIA GPU</button><button data-v="cpu">CPU only</button></div>
         <p class="hint" id="engineHint"></p>
+        <div id="filmed">
+          <span class="field-label">Filmed</span>
+          <div class="seg" id="inside"><button data-v="object">Around an object</button><button data-v="scene">Inside a scene</button></div>
+        </div>
         <div class="slider" id="cropBox"><label for="crop">Crop radius<output></output></label><input type="range" id="crop" min="0.1" max="2.05" step="0.05"></div>
         <p class="hint" id="cropHint">Keeps only what is near the subject. 100 % reaches the cameras.</p>
       </div>
@@ -92,7 +96,7 @@
       <div class="camera-head">
         <div class="seg" id="cameraMode"><button data-v="photos">Shooting path</button><button data-v="views">Keyframes</button></div>
         <div class="camera-tools" id="cameraTools">
-          <button class="link" data-move="orbit">Orbit</button><button class="link" data-move="push">Push in</button>
+          <button class="link" data-move="orbit">Orbit</button><button class="link" data-move="push">Push in</button><button class="link" data-move="look">Look around</button><button class="link" data-move="walk">Walk through</button>
           <button class="btn secondary sm" id="addView">Add view</button>
         </div>
       </div>

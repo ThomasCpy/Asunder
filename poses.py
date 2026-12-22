@@ -45,7 +45,7 @@ def export_dataset(model_dir, dataset):
         f.rename(dataset / "sparse" / "0" / f.name)
 
 
-# saves camera positions, axes and field of view in shooting order for the Blender camera
+# saves position, axes, field of view and typical distance of each photo in shooting order
 def export_cameras(dataset):
     model = pycolmap.Reconstruction(dataset / "sparse" / "0")
     cameras = []
@@ -53,7 +53,9 @@ def export_cameras(dataset):
         pose = image.cam_from_world().inverse().matrix()
         lens = model.cameras[image.camera_id]
         fov = 2 * np.arctan(lens.height / 2 / lens.calibration_matrix()[1, 1])
-        cameras.append({"position": pose[:, 3].tolist(), "up": (-pose[:, 1]).tolist(), "forward": pose[:, 2].tolist(), "fov": float(fov)})
+        points = np.array([model.points3D[p.point3D_id].xyz for p in image.points2D if p.has_point3D()])
+        near = np.quantile((points - pose[:, 3]) @ pose[:, 2], 0.4) if len(points) else 0
+        cameras.append({"near": float(near), "position": pose[:, 3].tolist(), "up": (-pose[:, 1]).tolist(), "forward": pose[:, 2].tolist(), "fov": float(fov)})
     (OUT / "cameras.json").write_text(json.dumps(cameras))
 
 

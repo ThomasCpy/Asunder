@@ -1,11 +1,12 @@
-import json
 import sys
 from pathlib import Path
 
 import numpy as np
 
+from scene import Scene
+
 SPLAT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/photos/splat.ply")
-CROP = float(sys.argv[2]) if len(sys.argv) > 2 else 0  # radius kept around the subject, 1 reaches the cameras and 0 keeps everything
+CROP = float(sys.argv[2]) if len(sys.argv) > 2 else 0  # radius kept around the middle, 1 is the distance of the subject and 0 keeps everything
 N_POINTS = 2_000_000
 MIN_OPACITY = 0.05  # nearly invisible Gaussians give no points
 C0 = 0.28209479177387814  # zeroth spherical harmonic, turns f_dc into a colour
@@ -37,19 +38,6 @@ def load_splat(path):
     return means, scales, quats, opacities, colors
 
 
-# keeps the Gaussians near the point that all cameras look at
-def crop(splat, radius):
-    cameras = json.loads(SPLAT.with_name("cameras.json").read_text())
-    positions, forwards = [np.array([c[key] for c in cameras]) for key in ("position", "forward")]
-    planes = np.eye(3) - forwards[:, :, None] * forwards[:, None, :]
-    center = np.linalg.lstsq(planes.sum(0), (planes @ positions[:, :, None]).sum(0)[:, 0], rcond=None)[0]
-    orbit = np.median(np.linalg.norm(positions - center, axis=1))
-    keep = np.linalg.norm(splat[0] - center, axis=1) < radius * orbit
-    if not keep.any():
-        sys.exit("No Gaussians inside the crop, use a larger radius")
-    return [column[keep] for column in splat]
-
-
 # rotation matrices from unit quaternions stored w first
 def rotations(q):
     w, x, y, z = q.T
@@ -61,10 +49,12 @@ def rotations(q):
 
 
 # draws points from each Gaussian, more of them for big opaque ones
-def sample(means, scales, quats, opacities, colors, n_points, rng):
-    keep = (opacities > MIN_OPACITY) & (scales.max(1) <= np.quantile(scales.max(1), 0.995))
+def sample(means, scales, quats, opacities, colors, n_points, rng, distance=1):
+    apparent = scales.max(1) / distance
+    keep = (opacities > MIN_OPACITY) & (apparent <= np.quantile(apparent, 0.995))
+    distance = np.broadcast_to(distance, len(keep))[keep]
     means, scales, quats, opacities, colors = means[keep], scales[keep], quats[keep], opacities[keep], colors[keep]
-    weight = opacities * np.sort(scales, 1)[:, 1:].prod(1)  # opacity times the area of the two largest axes
+    weight = opacities * np.sort(scales, 1)[:, 1:].prod(1) / distance**2  # opacity times the area of the two largest axes, as seen from the camera
     idx = np.repeat(np.arange(len(means)), rng.poisson(n_points * weight / weight.sum()))
     z = rng.standard_normal((len(idx), 3), dtype=np.float32)
     while (far := np.abs(z) > 2).any():
@@ -86,12 +76,16 @@ def write_ply(path, points, colors):
 def main():
     splat = load_splat(SPLAT)
     print(f"{len(splat[0])} Gaussians in {SPLAT}")
-    if CROP:
-        splat = crop(splat, CROP)
-        print(f"{len(splat[0])} Gaussians inside the crop")
-    points, colors = sample(*splat, N_POINTS, np.random.default_rng(0))
+    scene = Scene(SPLAT.parent)
+    kept = scene.keep(splat[0], CROP)
+    if not kept.any():
+        sys.exit("No Gaussians inside the crop, use a larger radius")
+    splat = [column[kept] for column in splat]
+    distance = np.maximum(np.linalg.norm(splat[0] - scene.center, axis=1), 1 / scene.scale) if scene.inside else 1
+    print(f"{len(splat[0])} Gaussians kept, {'scene' if scene.inside else 'object'} mode")
+    points, colors = sample(*splat, N_POINTS, np.random.default_rng(0), distance)
     out = SPLAT.with_name("points.ply")
-    write_ply(out, points, colors)
+    write_ply(out, scene.pull(points), colors)
     print(f"Done, {len(points)} points saved to {out}")
 
 

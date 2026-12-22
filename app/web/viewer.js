@@ -10,7 +10,7 @@ const POINTS_VERTEX = `#version 300 es
 precision highp float;
 in vec3 position;
 in vec3 color;
-uniform float crop;
+uniform float crop, inside;
 uniform mat4 view, projection;
 uniform vec3 right;
 uniform vec2 range;
@@ -20,17 +20,20 @@ float hash(float n) { return fract(sin(n * 12.9898 + float(gl_VertexID % 7919) *
 float dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 wave(vec3 p) { return 0.25 * sin(p.yzx * 2.1 + seconds * 0.6 + vec3(0.0, 2.0, 4.0)) + 0.15 * sin(p.zxy * 4.3 + vec3(1.0, 5.0, 3.0)); }
 void main() {
-  float turn = clamp((position.x - range.x) / (range.y - range.x) + (hash(5.0) + hash(6.0) - 1.0) * 0.2, 0.0, 1.0);
+  float reach = inside > 0.5 ? max(1.0, length(position) / 5.0) : 1.0;  // distant particles are bigger and fly further
+  vec3 around = position / reach;
+  float order = inside > 0.5 ? log(length(position) + 1e-6) : position.x;
+  float turn = clamp((order - range.x) / (range.y - range.x) + (hash(5.0) + hash(6.0) - 1.0) * 0.2, 0.0, 1.0);
   float leaving = (dissolve * 1.5 - turn) * 2.0;
   float floating = hash(1.0) < loose ? hash(2.0) + 0.3 : 0.0;
   float burst = hash(3.0) < 0.1 ? glitch * 0.6 : 0.0;
   float away = min(max(max(leaving, floating) * effect, burst), 1.0);
-  vec3 direction = wave(position) + vec3(hash(7.0), hash(8.0), hash(9.0)) - 0.5 + vec3(0.0, 0.0, 0.05);
-  float roll = dice(vec2(floor(position.z * 5.0), stepNo));
+  vec3 direction = wave(around) + vec3(hash(7.0), hash(8.0), hash(9.0)) - 0.5 + vec3(0.0, 0.0, 0.05);
+  float roll = dice(vec2(floor(around.z * 5.0), stepNo));
   float tear = roll > 0.5 ? (roll - 0.75) * glitch * 4.0 : 0.0;
-  vec4 seen = view * vec4(position + direction * away * away * drift + right * tear, 1.0);
+  vec4 seen = view * vec4(position + (direction * away * away * drift + right * tear) * reach, 1.0);
   gl_Position = projection * seen;
-  gl_PointSize = clamp(size * (1.0 + 6.0 * away * pow(hash(4.0), 40.0)) * projection[1][1] * height * 0.5 / max(-seen.z, 0.01), 1.0, 256.0);
+  gl_PointSize = clamp(size * reach * (1.0 + 6.0 * away * pow(hash(4.0), 40.0)) * projection[1][1] * height * 0.5 / max(-seen.z, 0.01), 1.0, 256.0);
   if (crop > 0.0 && length(position) > crop) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // outside the crop, moved off screen
   tint = color;
 }`;
@@ -105,7 +108,7 @@ class Viewer {
     gl.bindVertexArray(this.pointArray);
     this.attribute(this.points, "position", 0, xyz, gl.FLOAT, false);
     this.attribute(this.points, "color", 1, new Uint8Array(data, n * 12), gl.UNSIGNED_BYTE, true);
-    const x = Float32Array.from({ length: n }, (_, i) => xyz[i * 3]).sort();
+    const x = Float32Array.from({ length: n }, (_, i) => this.inside ? Math.log(Math.hypot(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]) + 1e-6) : xyz[i * 3]).sort();
     this.range = [x[Math.floor(n * 0.02)], x[Math.floor(n * 0.98)]];
   }
 
@@ -149,7 +152,7 @@ class Viewer {
       while (beatFrame((shot + 1) * look.CUT, look) <= this.frame) shot++;
       const start = beatFrame(shot * look.CUT, look), end = Math.min(beatFrame((shot + 1) * look.CUT, look), 301), t = (this.frame - start) / Math.max(1, end - 1 - start);
       at = shot * 0.382 % 1 * (last - 2) + 2 * t;
-      near = 1 - 0.15 * t;
+      near = this.inside ? 1 : 1 - 0.15 * t;
     }
     const i = Math.min(Math.floor(at), last - 1), t = at - i, get = (key) => mix(this.path[key][i], this.path[key][i + 1], t);
     return { position: get("position").map((v) => v * near), up: get("up"), forward: get("forward"), fov };
@@ -184,7 +187,7 @@ class Viewer {
     const values = {
       effect: look.EFFECT || 0, drift: look.DRIFT || 0, loose: look.LOOSE || 0, size: (look.PARTICLE || this.size) * (this.thin || 1),
       glitch: video ? glitchAt(this.frame, look) : 0, dissolve: video ? 0.8 * fade * fade * (3 - 2 * fade) : 0,
-      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height: h, crop: this.crop || 0,
+      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height: h, crop: this.crop || 0, inside: video && this.inside ? 1 : 0,
     };
     gl.useProgram(this.points);
     this.matrices(this.points, view, projection);
@@ -208,7 +211,7 @@ class Viewer {
 
   // turns the current video camera into a view that can be moved around
   frameShot() {
-    const c = this.videoCamera(), f = unit(c.forward), distance = Math.max(0.5, -dot(c.position, f)), target = add(c.position, f, distance);
+    const c = this.videoCamera(), f = unit(c.forward), distance = this.inside ? 0.5 : Math.max(0.5, -dot(c.position, f)), target = add(c.position, f, distance);
     return { x: target[0], y: target[1], z: target[2], turn: Math.atan2(-f[1], -f[0]), tilt: Math.asin(-f[2]), zoom: Math.log(distance) };
   }
 
@@ -234,7 +237,7 @@ class Viewer {
       if (!e.buttons) return;
       change((v) => {
         if (e.buttons === 2 || e.shiftKey) {
-          const back = viewCamera(v).forward.map((c) => -c), right = unit(cross([0, 0, 1], back)), up = cross(back, right), scale = Math.exp(v.zoom) / this.canvas.clientHeight;
+          const back = viewCamera(v).forward.map((c) => -c), right = unit(cross([0, 0, 1], back)), up = cross(back, right), scale = (this.inside && this.mode === "video" ? 4 : Math.exp(v.zoom)) / this.canvas.clientHeight;
           [v.x, v.y, v.z] = add(add([v.x, v.y, v.z], right, -e.movementX * scale), up, e.movementY * scale);
         } else {
           v.turn -= e.movementX * 0.006;
@@ -244,7 +247,10 @@ class Viewer {
     });
     this.canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
-      change((v) => { v.zoom = Math.min(4, Math.max(-0.7, v.zoom + e.deltaY * 0.001)); });
+      change((v) => {
+        if (this.inside && this.mode === "video") [v.x, v.y, v.z] = add([v.x, v.y, v.z], viewCamera(v).forward, -e.deltaY * 0.002);  // walks instead of zooming
+        else v.zoom = Math.min(4, Math.max(-0.7, v.zoom + e.deltaY * 0.001));
+      });
     }, { passive: false });
   }
 }

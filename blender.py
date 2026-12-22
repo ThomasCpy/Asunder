@@ -6,6 +6,9 @@ import bpy
 import numpy as np
 from mathutils import Color, Matrix, Vector
 
+sys.path.append(str(Path(__file__).resolve().parent))
+from scene import UNIT, Scene
+
 # run with: blender -b -P blender.py -- output/photos
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 FOLDER = Path(ARGS[0] if ARGS else "output/photos").resolve()
@@ -14,7 +17,6 @@ FPS = 30
 SIZE = (1920, 1080)  # width and height of the video, any even numbers work
 SCALE = 100  # percentage of SIZE, lower for quick tests
 VIDEO = False  # True writes clip.mp4, False writes one image per frame
-ORBIT = 5  # the scene is scaled so the camera sits about 5 m from the subject
 PARTICLE = 0.012  # width of a particle in metres
 DRIFT = 2.5  # how far particles fly in metres
 EFFECT = 1  # 0 keeps the scene solid, 1 gives floating squares and the final dissolve
@@ -35,28 +37,15 @@ def beat_frame(beat):
     return 1 + round(beat * 60 / BPM * FPS)
 
 
-# finds the point all cameras look at, which becomes the origin and the focus
-def look_at_point(positions, forwards):
-    planes = np.eye(3) - forwards[:, :, None] * forwards[:, None, :]
-    return np.linalg.lstsq(planes.sum(0), (planes @ positions[:, :, None]).sum(0)[:, 0], rcond=None)[0]
-
-
-# builds the matrix that centres, levels and scales the COLMAP world
-def level_matrix(positions, ups, center):
-    rotation = Vector(ups.mean(0)).rotation_difference(Vector((0, 0, 1))).to_matrix().to_4x4()
-    scale = ORBIT / np.median(np.linalg.norm(positions - center, axis=1))
-    return Matrix.Scale(scale, 4) @ rotation @ Matrix.Translation(-Vector(center))
-
-
-# imports the points and gives each one its turn in the final dissolve
-def import_points(level):
+# imports the points and gives each one its turn in the final dissolve, left to right or near to far in a scene
+def import_points(scene):
     bpy.ops.wm.ply_import(filepath=str(FOLDER / "points.ply"), forward_axis="Y", up_axis="Z")
     cloud = bpy.context.object
     cloud.name = "Particles"
-    cloud.data.transform(level)
+    cloud.data.transform(Matrix.Scale(scene.scale, 4) @ Matrix(scene.rotation).to_4x4() @ Matrix.Translation(-Vector(scene.center)))
     xyz = np.empty(len(cloud.data.vertices) * 3, np.float32)
     cloud.data.vertices.foreach_get("co", xyz)
-    x = xyz[::3]
+    x = np.log(np.linalg.norm(xyz.reshape(-1, 3), axis=1) + 1e-6) if scene.inside else xyz[::3]
     low, high = np.quantile(x, [0.02, 0.98])
     turn = (x - low) / (high - low) + np.random.default_rng(0).normal(0, 0.08, len(x))
     cloud.data.attributes.new("turn", "FLOAT", "POINT").data.foreach_set("value", np.clip(turn, 0, 1).astype(np.float32))
@@ -96,7 +85,7 @@ def math(nodes, links, operation, *values, kind="ShaderNodeMath"):
 
 
 # turns points into squares facing the camera that float, tear on the beat and fly off at the end
-def add_dissolve(cloud, camera, material):
+def add_dissolve(cloud, camera, material, inside):
     tree = bpy.data.node_groups.new("Dissolve", "GeometryNodeTree")
     nodes, links = tree.nodes, tree.links
     tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
@@ -121,6 +110,12 @@ def add_dissolve(cloud, camera, material):
         links.new(amount, node.inputs["Scale"])
         return node.outputs[0]
 
+    def length(value):
+        node = nodes.new("ShaderNodeVectorMath")
+        node.operation = "LENGTH"
+        links.new(value, node.inputs[0])
+        return node.outputs["Value"]
+
     def luck(seed):
         node = nodes.new("FunctionNodeRandomValue")
         node.inputs["Seed"].default_value = seed
@@ -141,21 +136,25 @@ def add_dissolve(cloud, camera, material):
 
     # particles swirl away and keep moving slowly
     position = nodes.new("GeometryNodeInputPosition").outputs[0]
+    reach = slider("Reach", 1)
+    if inside:  # distant particles are bigger and fly further, so that they look the same as near ones
+        reach = calc("MAXIMUM", calc("DIVIDE", length(position), UNIT), 1)
+    around = scaled(position, calc("DIVIDE", 1, reach))
     noise = nodes.new("ShaderNodeTexNoise")
     noise.noise_dimensions = "4D"
     noise.inputs["Scale"].default_value = 0.8
-    links.new(position, noise.inputs["Vector"])
+    links.new(around, noise.inputs["Vector"])
     links.new(calc("MULTIPLY", time.outputs["Seconds"], 0.15), noise.inputs["W"])
     spread = nodes.new("FunctionNodeRandomValue")
     spread.data_type = "FLOAT_VECTOR"
     spread.inputs[0].default_value = (-0.5, -0.5, -0.5)
     spread.inputs[1].default_value = (0.5, 0.5, 0.5)
     direction = vector("ADD", vector("SUBTRACT", noise.outputs["Color"], (0.5, 0.5, 0.45)), spread.outputs[0])
-    fly = scaled(direction, calc("MULTIPLY", calc("POWER", away, 2), drift))
+    fly = scaled(direction, calc("MULTIPLY", calc("MULTIPLY", calc("POWER", away, 2), drift), reach))
 
     # horizontal slices of the scene jump sideways during a glitch
     height = nodes.new("ShaderNodeSeparateXYZ")
-    links.new(position, height.inputs[0])
+    links.new(around, height.inputs[0])
     dice = nodes.new("ShaderNodeTexWhiteNoise")
     dice.noise_dimensions = "2D"
     seed = nodes.new("ShaderNodeCombineXYZ")
@@ -168,7 +167,7 @@ def add_dissolve(cloud, camera, material):
     sideways = nodes.new("FunctionNodeRotateVector")
     sideways.inputs["Vector"].default_value = (1, 0, 0)
     links.new(facing.outputs["Rotation"], sideways.inputs["Rotation"])
-    tear = scaled(sideways.outputs[0], calc("MULTIPLY", calc("MULTIPLY", jump, glitch), 4))
+    tear = scaled(sideways.outputs[0], calc("MULTIPLY", calc("MULTIPLY", calc("MULTIPLY", jump, glitch), 4), reach))
 
     move = nodes.new("GeometryNodeSetPosition")
     place = nodes.new("GeometryNodeInstanceOnPoints")
@@ -183,7 +182,7 @@ def add_dissolve(cloud, camera, material):
     links.new(move.outputs[0], place.inputs["Points"])
     links.new(square.outputs["Mesh"], place.inputs["Instance"])
     links.new(facing.outputs["Rotation"], place.inputs["Rotation"])
-    links.new(calc("MULTIPLY", size, calc("MULTIPLY_ADD", growth, 6, 1)), place.inputs["Scale"])
+    links.new(calc("MULTIPLY", calc("MULTIPLY", size, reach), calc("MULTIPLY_ADD", growth, 6, 1)), place.inputs["Scale"])
     links.new(place.outputs[0], realize.inputs[0])
     links.new(realize.outputs[0], paint.inputs[0])
     links.new(paint.outputs[0], nodes.new("NodeGroupOutput").inputs[0])
@@ -213,7 +212,8 @@ def smooth(values, width=5):
 
 
 # cuts between real shooting positions on the beat, or follows the whole path smoothly without glitches
-def add_camera(level, positions, ups, forwards, fov):
+def add_camera(scene):
+    positions, ups, forwards, fov = scene.positions, scene.ups, scene.forwards, scene.fov
     focus = bpy.data.objects.new("Focus", None)
     camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
     for thing in (focus, camera):
@@ -223,6 +223,11 @@ def add_camera(level, positions, ups, forwards, fov):
     camera.data.dof.use_dof = True
     camera.data.dof.focus_object = focus
     camera.data.dof.aperture_fstop = FSTOP
+    camera.data.clip_start, camera.data.clip_end = 0.05, 10_000
+    if scene.inside:  # no subject to focus on, so the focus stays at the distance of the surroundings
+        camera.data.dof.focus_object = None
+        camera.data.dof.focus_distance = UNIT * 1.5
+        camera.data.dof.aperture_fstop = FSTOP * 3
     camera.rotation_mode = "QUATERNION"
     if CAMERA:
         previous = None
@@ -236,7 +241,7 @@ def add_camera(level, positions, ups, forwards, fov):
             camera.keyframe_insert("rotation_quaternion", frame=frame)
         return camera
     path = [smooth(values) for values in (positions, ups, forwards)]
-    turn, previous = level.to_3x3().normalized(), None
+    previous = None
     keys = [(frame, (frame - 1) / (FRAMES - 1) * (len(positions) - 1), 1) for frame in range(1, FRAMES + 1, 5)]
     if GLITCH:
         shots = [beat_frame(b) for b in range(0, 1000, CUT) if beat_frame(b) < FRAMES] + [FRAMES + 1]
@@ -246,13 +251,13 @@ def add_camera(level, positions, ups, forwards, fov):
             keys += [(start, first, 1), (end - 1, first + 2, 0.85)]
     for frame, at, distance in keys:
         position, up, forward = [Vector([np.interp(at, range(len(v)), v[:, i]) for i in range(3)]) for v in path]
-        back = -(turn @ forward).normalized()
-        right = (turn @ up).cross(back).normalized()
+        back = -forward.normalized()
+        right = up.cross(back).normalized()
         rotation = Matrix((right, back.cross(right), back)).transposed().to_quaternion()
         if previous:
             rotation.make_compatible(previous)
         previous = rotation
-        camera.location, camera.rotation_quaternion = level @ position * distance, rotation
+        camera.location, camera.rotation_quaternion = position * (1 if scene.inside else distance), rotation
         camera.keyframe_insert("location", frame=frame)
         camera.keyframe_insert("rotation_quaternion", frame=frame)
     return camera
@@ -295,12 +300,10 @@ def setup_render(camera):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
-    cameras = json.loads((FOLDER / "cameras.json").read_text())
-    positions, ups, forwards = [np.array([c[key] for c in cameras]) for key in ("position", "up", "forward")]
-    level = level_matrix(positions, ups, look_at_point(positions, forwards))
-    cloud = import_points(level)
-    camera = add_camera(level, positions, ups, forwards, cameras[0]["fov"])
-    add_dissolve(cloud, camera, make_material())
+    scene = Scene(FOLDER)
+    cloud = import_points(scene)
+    camera = add_camera(scene)
+    add_dissolve(cloud, camera, make_material(), scene.inside)
     setup_render(camera)
     out = FOLDER / "scene.blend"
     bpy.ops.wm.save_as_mainfile(filepath=str(out), compress=True)

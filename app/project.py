@@ -1,13 +1,13 @@
-import json
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from scene import Scene
+
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 MAX_POINTS = 300_000  # points sent to the 3D view
-ORBIT = 5  # same scale as blender.py
 C0 = 0.28209479177387814
 
 
@@ -53,31 +53,10 @@ def count_ply(path):
                 return int(line.split()[-1])
 
 
-# centres, levels and scales the scene exactly like blender.py
-def level(cameras):
-    positions, ups, forwards = [np.array([c[key] for c in cameras]) for key in ("position", "up", "forward")]
-    planes = np.eye(3) - forwards[:, :, None] * forwards[:, None, :]
-    center = np.linalg.lstsq(planes.sum(0), (planes @ positions[:, :, None]).sum(0)[:, 0], rcond=None)[0]
-    up = ups.mean(0) / np.linalg.norm(ups.mean(0))
-    x, y, z = up
-    if z < -0.9999:
-        rotation = np.diag([1.0, -1.0, -1.0])
-    else:
-        cross = np.array([[0, 0, -x], [0, 0, -y], [x, y, 0]])
-        rotation = np.eye(3) + cross + cross @ cross / (1 + z)
-    return center, rotation, ORBIT / np.median(np.linalg.norm(positions - center, axis=1))
-
-
 # cameras in the levelled scene, for the 3D view
 def view_cameras(out):
-    cameras = json.loads((out / "cameras.json").read_text())
-    center, rotation, scale = level(cameras)
-    return [{
-        "position": ((np.array(c["position"]) - center) @ rotation.T * scale).tolist(),
-        "up": (np.array(c["up"]) @ rotation.T).tolist(),
-        "forward": (np.array(c["forward"]) @ rotation.T).tolist(),
-        "fov": c["fov"],
-    } for c in cameras]
+    scene = Scene(out)
+    return [{"position": p.tolist(), "up": u.tolist(), "forward": f.tolist(), "fov": scene.fov} for p, u, f in zip(scene.positions, scene.ups, scene.forwards)]
 
 
 # points of a step as packed positions then colours, for the 3D view
@@ -95,6 +74,5 @@ def cloud(out, step):
             rgb = np.clip(0.5 + C0 * data_rgb, 0, 1) * 255
         else:
             rgb = np.stack([data["red"], data["green"], data["blue"]], 1)
-    center, rotation, scale = level(json.loads((out / "cameras.json").read_text()))
-    xyz = (xyz - center) @ rotation.T * scale
+    xyz = Scene(out).place(xyz)
     return xyz.astype("<f4").tobytes() + np.ascontiguousarray(rgb.astype("u1")).tobytes()

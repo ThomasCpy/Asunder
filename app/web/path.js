@@ -100,9 +100,23 @@ class Path {
   }
 }
 
+// follows the photographer, looking where they go
+function walkThrough(cameras) {
+  const count = 6, spots = Array.from({ length: count + 1 }, (_, n) => cameras[Math.round(n * (cameras.length - 1) / count)].position), views = [];
+  for (let n = 0; n < count; n++) {
+    const ahead = spots[n + 1].map((c, i) => c - spots[n][i]), flat = Math.hypot(ahead[0], ahead[1]) || 1, near = 0.5;
+    let turn = Math.atan2(-ahead[1], -ahead[0]);
+    if (n) turn -= Math.round((turn - views[n - 1].turn) / (2 * Math.PI)) * 2 * Math.PI;
+    views.push({ x: spots[n][0] + ahead[0] / flat * near, y: spots[n][1] + ahead[1] / flat * near, z: spots[n][2], turn, tilt: 0, zoom: Math.log(near), seconds: 2.5, motion: "flow", strength: 1 });
+  }
+  return views;
+}
+
 // ready-made moves that can be edited afterwards
 const MOVES = {
   orbit: (v) => [0, 1, 2, 3].map((n) => ({ ...v, turn: v.turn + n * 2 * Math.PI / 3, seconds: 10 / 3, motion: "even", strength: 1 })),
+  look: (v) => [0, 1, 2, 3].map((n) => ({ ...v, turn: v.turn + n * 2 * Math.PI / 3, seconds: 14 / 3, motion: "even", strength: 1 })),
+  walk: (v, cameras) => walkThrough(cameras),
   push: (v) => [0, 1].map((n) => ({ ...v, zoom: v.zoom - n * 0.6, seconds: 6, motion: "ease", strength: 1 })),
 };
 if (typeof module !== "undefined") module.exports = { Path, MOVES, viewCamera, gap };

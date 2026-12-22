@@ -101,3 +101,4 @@ input[type=range]:focus-visible { outline: 2px solid var(--sky-200); border-radi
 .edit input[type=number], .edit select { height: 28px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; color: var(--ink); padding: 0 6px; }
 .edit input[type=number] { width: 70px; font-family: var(--mono); }
 .edit input[type=range] { width: 110px; }
+#filmed { margin-top: 16px; }

@@ -9,6 +9,8 @@ import sys
 import threading
 import time
 
+from scene import Scene
+
 from . import project
 
 QUICK = {"gpu": "3000", "cpu": "320"}  # steps or image size of a quick splat
@@ -75,6 +77,8 @@ class Job:
 
     # samples the particles inside the crop chosen in the app
     def sampling(self):
+        if self.options.get("inside") is not None:
+            (self.out / "scene.json").write_text(json.dumps({"inside": self.options["inside"]}))
         return ("Sampling particles", [sys.executable, "-u", "sample.py", str(self.out / "splat.ply"), str(self.options.get("crop", 0))])
 
     def run(self):
@@ -157,6 +161,7 @@ def summary(folder):
     done = {}
     if (out / "cameras.json").exists():
         done["cameras"] = len(json.loads((out / "cameras.json").read_text()))
+        done["inside"] = Scene(out).inside
     if (out / "points.ply").exists():
         info = json.loads((out / "splat.json").read_text()) if (out / "splat.json").exists() else {}
         done["splat"] = {"count": project.count_ply(out / "splat.ply"), **info}
