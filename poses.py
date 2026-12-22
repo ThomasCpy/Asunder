@@ -1,7 +1,9 @@
+import json
 import shutil
 import sys
 from pathlib import Path
 
+import numpy as np
 import pycolmap
 
 PHOTOS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("photos")
@@ -43,6 +45,18 @@ def export_dataset(model_dir, dataset):
         f.rename(dataset / "sparse" / "0" / f.name)
 
 
+# saves camera positions, axes and field of view in shooting order for the Blender camera
+def export_cameras(dataset):
+    model = pycolmap.Reconstruction(dataset / "sparse" / "0")
+    cameras = []
+    for image in sorted(model.images.values(), key=lambda i: i.name):
+        pose = image.cam_from_world().inverse().matrix()
+        lens = model.cameras[image.camera_id]
+        fov = 2 * np.arctan(lens.height / 2 / lens.calibration_matrix()[1, 1])
+        cameras.append({"position": pose[:, 3].tolist(), "up": (-pose[:, 1]).tolist(), "forward": pose[:, 2].tolist(), "fov": float(fov)})
+    (OUT / "cameras.json").write_text(json.dumps(cameras))
+
+
 def main():
     check_photos(PHOTOS)
     shutil.rmtree(OUT, ignore_errors=True)  # every run starts clean
@@ -51,6 +65,7 @@ def main():
     extract_and_match(database)
     model_dir = solve_poses(database, OUT / "sparse")
     export_dataset(model_dir, OUT / "dataset")
+    export_cameras(OUT / "dataset")
     print(f"Done, dataset ready in {OUT / 'dataset'}")
 
 
