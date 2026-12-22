@@ -1,0 +1,62 @@
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 19px; letter-spacing: -0.01em; }
+.brand img { width: 34px; height: 34px; }
+.status.busy .dot { background: var(--sky); }
+
+.stage { padding: 0; margin-bottom: 10px; }
+.stage.on { border-color: var(--sky-200); }
+.stage-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; border: 0; background: none; border-radius: 16px; text-align: left; }
+.stage-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.stage-head small { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.stage-head:focus-visible, .seg button:focus-visible, .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.stage.done .step { background: var(--sky); color: #fff; }
+.stage.locked .stage-head { opacity: .45; cursor: default; }
+.stage-body { display: none; padding: 2px 16px 16px; }
+.stage.on .stage-body { display: block; }
+.stage-body .outpath { margin-bottom: 10px; }
+.stage-body .hint { min-height: 0; margin: 10px 0 0; }
+.stage-body .hint + .field-label { margin-top: 16px; }
+.seg button:disabled { opacity: .45; cursor: default; }
+
+.slider { margin-top: 14px; }
+.slider label { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 500; color: var(--ink-2); margin-bottom: 4px; }
+.slider output { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+input[type=range] { appearance: none; width: 100%; height: 20px; margin: 0; background: none; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 999px; background: var(--sky-100); }
+input[type=range]::-moz-range-track { height: 5px; border-radius: 999px; background: var(--sky-100); }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -5.5px; border: 0; border-radius: 50%; background: var(--sky); }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--sky); }
+input[type=range]:focus-visible { outline: 2px solid var(--sky-200); border-radius: 8px; }
+.viewer-bar input::-webkit-slider-runnable-track { background: #3A4B5E; }
+
+.main { overflow: hidden; }
+.main-head { flex: none; margin-bottom: 16px; }
+#views { flex: none; }
+#views button { padding: 8px 16px; }
+.stage-view { flex: 1; min-height: 0; display: flex; }
+.photos { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; align-content: start; }
+.photos figure { position: relative; margin: 0; border-radius: 10px; overflow: hidden; background: var(--soft); }
+.photos figure::before { content: ""; display: block; padding-top: 100%; }
+
+.photos img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.photos figure.soft { box-shadow: 0 0 0 2px #F59E0B; }
+.photos figcaption { position: absolute; left: 6px; bottom: 6px; padding: 3px 8px; border-radius: 999px; background: #FEF3C7; color: #92400E; font-size: 11px; font-weight: 600; }
+.viewer { position: relative; flex: 1; min-width: 0; border-radius: 16px; overflow: hidden; background: #000; }
+.viewer canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.viewer canvas:active { cursor: grabbing; }
+.viewer-bar { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 14px; padding: 8px 16px 8px 8px; border-radius: 14px; background: rgba(15,29,44,.86); color: #fff; }
+.viewer-bar code { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.media { display: flex; align-items: center; justify-content: center; }
+.media img, .media video { width: 100%; height: 100%; object-fit: contain; }
+.viewer:has(#timeline:not([hidden])) canvas { height: calc(100% - 76px); }
+#reveal { margin-top: 12px; }
+.empty { margin: auto; }
+.empty-mark { display: block; }
+.actionbar { position: static; flex: none; margin: 16px 0 18px; }
+.ab-buttons .btn { height: 46px; }
+@media (max-width: 900px) {
+  body { overflow: auto; }
+  .layout { height: auto; }
+  .sidebar { display: block; }
+  .stage-view { height: 70vh; flex: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -1,0 +1,215 @@
+"use strict";
+
+const FRAMES = 300, FPS = 30;
+
+// moves the points like the Dissolve nodes of blender.py
+const POINTS_VERTEX = `#version 300 es
+precision highp float;
+in vec3 position;
+in vec3 color;
+uniform mat4 view, projection;
+uniform vec3 right;
+uniform vec2 range;
+uniform float effect, dissolve, glitch, drift, loose, size, seconds, stepNo, height;
+out vec3 tint;
+float hash(float n) { return fract(sin(n * 12.9898 + float(gl_VertexID % 7919) * 78.233 + float(gl_VertexID / 7919) * 37.719) * 43758.5453); }
+float dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 wave(vec3 p) { return 0.25 * sin(p.yzx * 2.1 + seconds * 0.6 + vec3(0.0, 2.0, 4.0)) + 0.15 * sin(p.zxy * 4.3 + vec3(1.0, 5.0, 3.0)); }
+void main() {
+  float turn = clamp((position.x - range.x) / (range.y - range.x) + (hash(5.0) + hash(6.0) - 1.0) * 0.2, 0.0, 1.0);
+  float leaving = (dissolve * 1.5 - turn) * 2.0;
+  float floating = hash(1.0) < loose ? hash(2.0) + 0.3 : 0.0;
+  float burst = hash(3.0) < 0.1 ? glitch * 0.6 : 0.0;
+  float away = min(max(max(leaving, floating) * effect, burst), 1.0);
+  vec3 direction = wave(position) + vec3(hash(7.0), hash(8.0), hash(9.0)) - 0.5 + vec3(0.0, 0.0, 0.05);
+  float roll = dice(vec2(floor(position.z * 5.0), stepNo));
+  float tear = roll > 0.5 ? (roll - 0.75) * glitch * 4.0 : 0.0;
+  vec4 seen = view * vec4(position + direction * away * away * drift + right * tear, 1.0);
+  gl_Position = projection * seen;
+  gl_PointSize = clamp(size * (1.0 + 6.0 * away * pow(hash(4.0), 40.0)) * projection[1][1] * height * 0.5 / max(-seen.z, 0.01), 1.0, 256.0);
+  tint = color;
+}`;
+const LINES_VERTEX = `#version 300 es
+in vec3 position;
+uniform mat4 view, projection;
+void main() { gl_Position = projection * view * vec4(position, 1.0); }`;
+const FRAGMENT = (color) => `#version 300 es
+precision mediump float;
+${color === "tint" ? "in vec3 tint;" : ""}
+out vec4 result;
+void main() { result = vec4(${color}, 1.0); }`;
+
+const add = (a, b, s = 1) => a.map((v, i) => v + b[i] * s);
+const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => a.map((v) => v / Math.hypot(...a));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+// frame where a beat lands, as in blender.py
+const beatFrame = (beat, look) => 1 + Math.round(beat * 60 / look.BPM * FPS);
+
+// strength of the glitch at a frame, as in blender.py
+function glitchAt(frame, look) {
+  let value = 0;
+  for (let beat = 2; beatFrame(beat, look) < FRAMES; beat += 2) {
+    const after = frame - beatFrame(beat, look), hit = beat % look.CUT === 0 ? 1 : 0.5;
+    if (after > -1 && after < 8) value = after < 0 ? hit * (1 + after) : after < 4 ? hit * (1 - after / 8) : hit * (0.5 - (after - 4) / 8);
+  }
+  return value * look.GLITCH;
+}
+
+class Viewer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    const gl = this.gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
+    this.points = this.program(POINTS_VERTEX, FRAGMENT("tint"));
+    this.lines = this.program(LINES_VERTEX, FRAGMENT("vec3(0.055, 0.647, 0.914)"));
+    this.count = this.lineCount = 0;
+    this.pointArray = gl.createVertexArray();
+    this.lineArray = gl.createVertexArray();
+    this.buffers = [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
+    this.angle = { turn: -1.2, tilt: 0.35, distance: 11 };
+    this.look = null;
+    this.path = null;
+    this.frame = 1;
+    this.size = 0.015;
+    gl.enable(gl.DEPTH_TEST);
+    this.bindMouse();
+    new ResizeObserver(() => this.draw()).observe(canvas);
+  }
+
+  program(vertex, fragment) {
+    const gl = this.gl, program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    return program;
+  }
+
+  // loads packed positions and colours sent by the server
+  setPoints(data) {
+    const gl = this.gl, n = data.byteLength / 15, xyz = new Float32Array(data, 0, n * 3);
+    this.count = n;
+    gl.bindVertexArray(this.pointArray);
+    this.attribute(this.points, "position", 0, xyz, gl.FLOAT, false);
+    this.attribute(this.points, "color", 1, new Uint8Array(data, n * 12), gl.UNSIGNED_BYTE, true);
+    const x = Float32Array.from({ length: n }, (_, i) => xyz[i * 3]).sort();
+    this.range = [x[Math.floor(n * 0.02)], x[Math.floor(n * 0.98)]];
+  }
+
+  attribute(program, name, buffer, data, type, normalized) {
+    const gl = this.gl, place = gl.getAttribLocation(program, name);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers[buffer]);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(place);
+    gl.vertexAttribPointer(place, 3, type, normalized, 0, 0);
+  }
+
+  // draws one small pyramid per camera and the path between them
+  setCameras(cameras) {
+    this.cameras = cameras;
+    const lines = [];
+    cameras.forEach((c, i) => {
+      const right = cross(c.forward, c.up), s = 0.22, corner = (x, y) => add(add(add(c.position, c.forward, s * 1.4), right, x * s * 0.75), c.up, y * s * 0.75);
+      const corners = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+      corners.forEach((p, k) => lines.push(...c.position, ...p, ...p, ...corners[(k + 1) % 4]));
+      if (i) lines.push(...cameras[i - 1].position, ...c.position);
+    });
+    this.lineCount = lines.length / 3;
+    this.gl.bindVertexArray(this.lineArray);
+    this.attribute(this.lines, "position", 2, new Float32Array(lines), this.gl.FLOAT, false);
+    const smooth = (key) => cameras.map((_, i) => {
+      let sum = [0, 0, 0];
+      for (let k = -2; k <= 2; k++) sum = add(sum, cameras[Math.min(cameras.length - 1, Math.max(0, i + k))][key]);
+      return sum.map((v) => v / 5);
+    });
+    this.path = { position: smooth("position"), up: smooth("up"), forward: smooth("forward") };
+  }
+
+  // camera of the video at a frame, with the same cuts as blender.py
+  videoCamera() {
+    const last = this.cameras.length - 1, look = this.look;
+    let at = (this.frame - 1) / (FRAMES - 1) * last, near = 1;
+    if (look.GLITCH) {
+      let shot = 0;
+      while (beatFrame((shot + 1) * look.CUT, look) <= this.frame) shot++;
+      const start = beatFrame(shot * look.CUT, look), end = Math.min(beatFrame((shot + 1) * look.CUT, look), FRAMES + 1), t = (this.frame - start) / Math.max(1, end - 1 - start);
+      at = shot * 0.382 % 1 * (last - 2) + 2 * t;
+      near = 1 - 0.15 * t;
+    }
+    const i = Math.min(Math.floor(at), last - 1), t = at - i, get = (key) => mix(this.path[key][i], this.path[key][i + 1], t);
+    return { position: get("position").map((v) => v * near), up: get("up"), forward: get("forward"), fov: this.cameras[0].fov };
+  }
+
+  orbitCamera() {
+    const { turn, tilt, distance } = this.angle, position = [Math.cos(turn) * Math.cos(tilt), Math.sin(turn) * Math.cos(tilt), Math.sin(tilt)].map((v) => v * distance);
+    return { position, up: [0, 0, 1], forward: position.map((v) => -v), fov: 0.8 };
+  }
+
+  draw() {
+    const gl = this.gl, canvas = this.canvas, ratio = Math.min(devicePixelRatio, 2), video = this.mode === "video";
+    const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
+    if (!width || !height || !this.count || (video && !this.look)) return;
+    if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
+    const w = video ? Math.min(width, Math.round(height * 9 / 16)) : width;
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(...(video && w < width ? [0.035, 0.06, 0.09, 1] : [0, 0, 0, 1]));
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.viewport((width - w) / 2, 0, w, height);
+    gl.scissor((width - w) / 2, 0, w, height);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    const camera = video ? this.videoCamera() : this.orbitCamera();
+    const back = unit(camera.forward).map((v) => -v), right = unit(cross(camera.up, back)), up = cross(back, right), p = camera.position;
+    const view = [right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0, -dot(right, p), -dot(up, p), -dot(back, p), 1];
+    const f = 1 / Math.tan(camera.fov / 2), projection = [f * height / w, 0, 0, 0, 0, f, 0, 0, 0, 0, -1.0005, -1, 0, 0, -0.1, 0];
+    const look = this.look || {}, fade = Math.min(1, Math.max(0, (this.frame - FRAMES * 0.85) / (FRAMES * 0.15)));
+    const values = {
+      effect: look.EFFECT || 0, drift: look.DRIFT || 0, loose: look.LOOSE || 0, size: (look.PARTICLE || this.size) * (this.thin || 1),
+      glitch: video ? glitchAt(this.frame, look) : 0, dissolve: video ? 0.8 * fade * fade * (3 - 2 * fade) : 0,
+      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height,
+    };
+    gl.useProgram(this.points);
+    this.matrices(this.points, view, projection);
+    for (const [name, value] of Object.entries(values)) gl.uniform1f(gl.getUniformLocation(this.points, name), value);
+    gl.uniform3fv(gl.getUniformLocation(this.points, "right"), right);
+    gl.uniform2fv(gl.getUniformLocation(this.points, "range"), this.range);
+    gl.bindVertexArray(this.pointArray);
+    gl.drawArrays(gl.POINTS, 0, this.count);
+    if (this.mode === "cameras") {
+      gl.useProgram(this.lines);
+      this.matrices(this.lines, view, projection);
+      gl.bindVertexArray(this.lineArray);
+      gl.drawArrays(gl.LINES, 0, this.lineCount);
+    }
+  }
+
+  matrices(program, view, projection) {
+    this.gl.uniformMatrix4fv(this.gl.getUniformLocation(program, "view"), false, view);
+    this.gl.uniformMatrix4fv(this.gl.getUniformLocation(program, "projection"), false, projection);
+  }
+
+  // drag turns the scene, wheel zooms
+  bindMouse() {
+    this.canvas.addEventListener("pointerdown", (e) => this.canvas.setPointerCapture(e.pointerId));
+    this.canvas.addEventListener("pointermove", (e) => {
+      if (!e.buttons || this.mode === "video") return;
+      this.angle.turn -= e.movementX * 0.006;
+      this.angle.tilt = Math.min(1.5, Math.max(-1.5, this.angle.tilt + e.movementY * 0.006));
+      this.draw();
+    });
+    this.canvas.addEventListener("wheel", (e) => {
+      if (this.mode === "video") return;
+      e.preventDefault();
+      this.angle.distance = Math.min(60, Math.max(0.5, this.angle.distance * Math.exp(e.deltaY * 0.001)));
+      this.draw();
+    }, { passive: false });
+  }
+}

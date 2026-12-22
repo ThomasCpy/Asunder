@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Asunder</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/asunder.css">
+<script>window.TOKEN = "__TOKEN__";</script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><img src="/static/mark.svg" alt=""><span>Asunder</span></div>
+  <div class="status" id="status"><span class="dot"></span><span id="statusText"></span></div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <section class="panel stage" data-step="photos">
+      <button class="stage-head"><span class="step">1</span><h2>Photos</h2><small></small></button>
+      <div class="stage-body">
+        <div class="outpath" id="folderBox"><span class="path-text" id="folder"></span></div>
+        <button class="btn ghost full" id="pick">Choose a folder…</button>
+        <p class="hint">20 or more JPEG, PNG or TIFF photos of a still scene. Each photo overlaps the one before.</p>
+      </div>
+    </section>
+
+    <section class="panel stage" data-step="cameras">
+      <button class="stage-head"><span class="step">2</span><h2>Cameras</h2><small></small></button>
+      <div class="stage-body">
+        <p class="hint">Finds where each photo was taken. Missing cameras or a broken path mean that the photos overlap too little.</p>
+      </div>
+    </section>
+
+    <section class="panel stage" data-step="splat">
+      <button class="stage-head"><span class="step">3</span><h2>Splat</h2><small></small></button>
+      <div class="stage-body">
+        <span class="field-label">Quality</span>
+        <div class="seg" id="quality"><button data-v="quick">Quick preview</button><button data-v="full">Full</button></div>
+        <p class="hint" id="qualityHint"></p>
+        <span class="field-label">Computer</span>
+        <div class="seg" id="engine"><button data-v="gpu">NVIDIA GPU</button><button data-v="cpu">CPU only</button></div>
+        <p class="hint" id="engineHint"></p>
+      </div>
+    </section>
+
+    <section class="panel stage" data-step="look">
+      <button class="stage-head"><span class="step">4</span><h2>Look</h2><small></small></button>
+      <div class="stage-body">
+        <span class="field-label">Start from</span>
+        <div class="seg" id="preset"><button data-v="solid">Solid</button><button data-v="floating">Floating</button><button data-v="glitch">Glitch</button></div>
+        <div id="sliders"></div>
+      </div>
+    </section>
+
+    <section class="panel stage" data-step="render">
+      <button class="stage-head"><span class="step">5</span><h2>Render</h2><small></small></button>
+      <div class="stage-body">
+        <p class="hint" id="renderHint"></p>
+        <button class="btn ghost full" id="reveal">Open the output folder</button>
+      </div>
+    </section>
+  </aside>
+
+  <main class="main">
+    <div class="main-head">
+      <div><h1 id="title"></h1><p class="sub" id="subtitle"></p></div>
+      <div class="seg" id="views" hidden></div>
+    </div>
+
+    <div class="stage-view">
+      <div class="photos" id="photos" hidden></div>
+      <div class="viewer" id="viewer" hidden>
+        <canvas id="canvas"></canvas>
+        <div class="viewer-bar" id="timeline" hidden>
+          <button class="icon-btn" id="play" aria-label="Play or pause"></button>
+          <input type="range" id="frame" min="1" max="300" value="1" aria-label="Frame">
+          <code id="time"></code>
+        </div>
+      </div>
+      <div class="viewer media" id="media" hidden></div>
+      <div class="empty" id="empty" hidden><img class="empty-mark" src="/static/mark.svg" alt=""><h2 id="emptyTitle"></h2><p id="emptyText"></p></div>
+    </div>
+
+    <div class="actionbar" id="actionbar">
+      <div class="ab-info" id="info"><strong id="infoTitle"></strong><span id="infoText"></span></div>
+      <div class="ab-progress" id="progress" hidden>
+        <div class="ab-line"><strong id="jobStage"></strong><span id="jobLeft"></span></div>
+        <div class="bar"><i id="jobBar"></i></div>
+      </div>
+      <div class="ab-buttons">
+        <button class="btn ghost" id="cancel" hidden>Cancel</button>
+        <button class="btn secondary" id="second" hidden></button>
+        <button class="btn primary" id="main"></button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<script src="/static/viewer.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

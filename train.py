@@ -10,7 +10,7 @@ from gsplat import DefaultStrategy, export_splats, rasterization
 from PIL import Image
 
 DATASET = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/photos/dataset")
-STEPS = 30_000
+STEPS = int(sys.argv[2]) if len(sys.argv) > 2 else 30_000
 DOWNSCALE = 2  # halves the 3000 px photos so training fits in the 3060 Ti's 8 GB
 SH_DEGREE = 3
 LRS = {"means": 1.6e-4, "scales": 5e-3, "quats": 1e-3, "opacities": 5e-2, "sh0": 2.5e-3, "shN": 2.5e-3 / 20}

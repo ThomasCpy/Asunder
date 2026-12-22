@@ -6,7 +6,7 @@ import numpy as np
 import pycolmap
 
 DATASET = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/photos/dataset")
-SIZE = 640  # long edge used to compute depth, higher is sharper but slower
+SIZE = int(sys.argv[2]) if len(sys.argv) > 2 else 640  # long edge used to compute depth, higher is sharper but slower
 PLANES = 128  # number of depths tried for each pixel
 MIN_MATCH = 0.55  # how well a pixel must match the other photos, from 0 to 1
 MIN_VIEWS = 3  # how many other photos must agree on the depth
