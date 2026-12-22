@@ -8,7 +8,7 @@ const PRESETS = {
   floating: { EFFECT: 1, GLITCH: 0 },
   glitch: { EFFECT: 1, GLITCH: 1 },
 };
-const LOOK = { EFFECT: 1, GLITCH: 0, LOOSE: 0.02, DRIFT: 2.5, PARTICLE: 0.015, FSTOP: 0.4, BPM: 150, CUT: 4 };
+const LOOK = { EFFECT: 1, GLITCH: 0, LOOSE: 0.02, DRIFT: 2.5, PARTICLE: 0.015, FSTOP: 0.4, BPM: 150, CUT: 4, SIZE: [1920, 1080] };
 const SLIDERS = [
   ["EFFECT", "Effect", 0, 1, 0.05, (v) => `${Math.round(v * 100)} %`],
   ["LOOSE", "Floating particles", 0, 0.1, 0.002, (v) => `${(v * 100).toFixed(1)} %`],
@@ -43,6 +43,16 @@ function toast(message, error = false) {
   toast.timer = setTimeout(() => $("#toast").classList.remove("show"), error ? 8000 : 3500);
 }
 
+const format = () => look.SIZE[0] > look.SIZE[1] ? "landscape" : "vertical";
+
+// sets the video size from the short side and the orientation
+function setSize(short, orientation) {
+  const long = short * 16 / 9;
+  look.SIZE = orientation === "landscape" ? [long, short] : [short, long];
+  lookChanged();
+  render();
+}
+
 // a step opens once the one before is done
 function open(name) {
   const done = state.done;
@@ -70,7 +80,9 @@ function renderSidebar() {
   $$("#engine button").forEach((b) => { b.classList.toggle("on", b.dataset.v === engine); b.disabled = b.dataset.v === "gpu" && !state.gpu; });
   $("#qualityHint").textContent = quality === "quick" ? "Rough and fast. Shows the framing, the holes and the floaters before the full run." : "Final quality for the render.";
   $("#engineHint").textContent = engine === "gpu" ? "Trains a real Gaussian splat with train.py." : `Computes depth from the photos with train_cpu.py. More holes, no reflections.${state.gpu ? "" : " No NVIDIA GPU with gsplat found."}`;
-  $("#renderHint").textContent = state.blender ? "Blender adds the blur and the glow. 10 s, 1080 × 1920, 30 images per second." : "Blender not found. Blender 5 is needed for this step.";
+  $("#renderHint").textContent = state.blender ? `Blender adds the blur and the glow. 10 s, ${look.SIZE.join(" × ")}, 30 images per second.` : "Blender not found. Blender 5 is needed for this step.";
+  $$("#format button").forEach((b) => b.classList.toggle("on", b.dataset.v === format()));
+  $$("#resolution button").forEach((b) => b.classList.toggle("on", +b.dataset.v === Math.min(...look.SIZE)));
   $("#status").className = `status${busy() ? " on" : ""}`;
   $("#statusText").textContent = busy() ? state.job.stage : state.gpu ? "Ready, GPU" : "Ready, CPU only";
 }
@@ -307,6 +319,8 @@ $("#reveal").addEventListener("click", attempt(() => api("/api/reveal", {})));
 $("#quality").addEventListener("click", (e) => { if (e.target.dataset.v) { quality = e.target.dataset.v; render(); } });
 $("#engine").addEventListener("click", (e) => { if (e.target.dataset.v) { engine = e.target.dataset.v; render(); } });
 $("#preset").addEventListener("click", (e) => { if (e.target.dataset.v) { Object.assign(look, PRESETS[e.target.dataset.v]); lookChanged(); } });
+$("#format").addEventListener("click", (e) => { if (e.target.dataset.v) setSize(Math.min(...look.SIZE), e.target.dataset.v); });
+$("#resolution").addEventListener("click", (e) => { if (e.target.dataset.v) setSize(+e.target.dataset.v, format()); });
 $("#views").addEventListener("click", (e) => { if (e.target.dataset.v) { media = e.target.dataset.v; render(); } });
 $("#frame").addEventListener("input", () => { setPlaying(false); setFrame(+$("#frame").value); });
 $("#play").addEventListener("click", () => setPlaying(!playing));

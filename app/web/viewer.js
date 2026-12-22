@@ -156,25 +156,26 @@ class Viewer {
     const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
     if (!width || !height || !this.count || (video && !this.look)) return;
     if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
-    const w = video ? Math.min(width, Math.round(height * 9 / 16)) : width;
+    const shape = video ? this.look.SIZE[0] / this.look.SIZE[1] : width / height;
+    const w = Math.min(width, Math.round(height * shape)), h = Math.min(height, Math.round(width / shape)), left = Math.round((width - w) / 2), bottom = Math.round((height - h) / 2);
     gl.disable(gl.SCISSOR_TEST);
-    gl.clearColor(...(video && w < width ? [0.035, 0.06, 0.09, 1] : [0, 0, 0, 1]));
+    gl.clearColor(...(video ? [0.035, 0.06, 0.09, 1] : [0, 0, 0, 1]));
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.SCISSOR_TEST);
-    gl.viewport((width - w) / 2, 0, w, height);
-    gl.scissor((width - w) / 2, 0, w, height);
+    gl.viewport(left, bottom, w, h);
+    gl.scissor(left, bottom, w, h);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     const camera = video ? this.videoCamera() : this.orbitCamera();
     const back = unit(camera.forward).map((v) => -v), right = unit(cross(camera.up, back)), up = cross(back, right), p = camera.position;
     const view = [right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0, -dot(right, p), -dot(up, p), -dot(back, p), 1];
-    const f = 1 / Math.tan(camera.fov / 2), projection = [f * height / w, 0, 0, 0, 0, f, 0, 0, 0, 0, -1.0005, -1, 0, 0, -0.1, 0];
+    const f = 1 / Math.tan(camera.fov / 2), projection = [f * h / w, 0, 0, 0, 0, f, 0, 0, 0, 0, -1.0005, -1, 0, 0, -0.1, 0];
     const look = this.look || {}, fade = Math.min(1, Math.max(0, (this.frame - FRAMES * 0.85) / (FRAMES * 0.15)));
     const values = {
       effect: look.EFFECT || 0, drift: look.DRIFT || 0, loose: look.LOOSE || 0, size: (look.PARTICLE || this.size) * (this.thin || 1),
       glitch: video ? glitchAt(this.frame, look) : 0, dissolve: video ? 0.8 * fade * fade * (3 - 2 * fade) : 0,
-      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height,
+      seconds: this.frame / FPS, stepNo: Math.floor(this.frame / 2), height: h,
     };
     gl.useProgram(this.points);
     this.matrices(this.points, view, projection);

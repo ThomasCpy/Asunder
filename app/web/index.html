@@ -49,6 +49,8 @@
     <section class="panel stage" data-step="look">
       <button class="stage-head"><span class="step">4</span><h2>Look</h2><small></small></button>
       <div class="stage-body">
+        <span class="field-label">Format</span>
+        <div class="seg" id="format"><button data-v="landscape">Landscape 16:9</button><button data-v="vertical">Vertical 9:16</button></div>
         <span class="field-label">Start from</span>
         <div class="seg" id="preset"><button data-v="solid">Solid</button><button data-v="floating">Floating</button><button data-v="glitch">Glitch</button></div>
         <div id="sliders"></div>
@@ -58,6 +60,8 @@
     <section class="panel stage" data-step="render">
       <button class="stage-head"><span class="step">5</span><h2>Render</h2><small></small></button>
       <div class="stage-body">
+        <span class="field-label">Resolution</span>
+        <div class="seg" id="resolution"><button data-v="1080">1080p</button><button data-v="1440">1440p</button><button data-v="2160">4K</button></div>
         <p class="hint" id="renderHint"></p>
         <button class="btn ghost full" id="reveal">Open the output folder</button>
       </div>

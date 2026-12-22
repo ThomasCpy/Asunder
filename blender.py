@@ -11,7 +11,7 @@ ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 FOLDER = Path(ARGS[0] if ARGS else "output/photos").resolve()
 FRAMES = 300
 FPS = 30
-SIZE = (1080, 1920)
+SIZE = (1920, 1080)  # width and height of the video, any even numbers work
 SCALE = 100  # percentage of SIZE, lower for quick tests
 VIDEO = False  # True writes clip.mp4, False writes one image per frame
 ORBIT = 5  # the scene is scaled so the camera sits about 5 m from the subject
@@ -245,7 +245,7 @@ def add_camera(level, positions, ups, forwards, fov):
     return camera
 
 
-# sets a black world, vertical video, true colours, a soft halo and a colour split on glitches
+# sets a black world, the video format, true colours, a soft halo and a colour split on glitches
 def setup_render(camera):
     scene = bpy.context.scene
     scene.camera = camera
